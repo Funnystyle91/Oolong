@@ -2,6 +2,7 @@ package oolong.client.navigation
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -26,6 +27,7 @@ import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.scene.SceneStrategy
 import kotlinx.collections.immutable.ImmutableList
+import oolong.client.LocalGripState
 import oolong.client.LocalNotificationCountFlow
 import oolong.client.data.settings.SettingKeys
 import oolong.client.data.settings.rememberSettings
@@ -68,6 +70,7 @@ import oolong.client.ui.offline.OfflineThreadsPage
 import oolong.client.ui.photoview.LocalPhotoFloors
 import oolong.client.ui.photoview.PhotoViewerHost
 import oolong.client.ui.photoview.ThreadOpeningFloors
+import oolong.client.utils.GripStateHolder
 import oolong.client.ui.reader.ReaderPage
 import oolong.client.ui.search.SearchPage
 import oolong.client.ui.settings.SettingsPage
@@ -215,6 +218,8 @@ fun AppNavDisplay(
     // Beside the pages on windows wider than a phone; a page over the whole window goes over it.
     // Not in a window opened on one page, which has no home or tabs to go to
     val showRail = wide && backStack.firstOrNull()?.key == MainKey
+    // 荣耀 AI 随心握：右手握持时把侧栏移到窗口右侧，左手/未知保持左侧
+    val railOnEnd = LocalGripState.current == GripStateHolder.GRIP_RIGHT
     // Room for a phone-sized sheet with the pages showing round it
     val roomy = wide && windowSizeClass.heightSizeClass != WindowHeightSizeClass.Compact
 
@@ -275,14 +280,21 @@ fun AppNavDisplay(
                     var coverShown by remember { mutableStateOf(false) }
                     // A form sheet dims the rail with the pages, and stands in the middle of the window
                     var sheetShown by remember { mutableStateOf(false) }
-                    val chrome = remember(railWidth, showRail) {
-                        LeadingChrome(if (showRail) railWidth else 0.dp) { it.paneRole == PaneRole.Full }
+                    val chrome = remember(railWidth, showRail, railOnEnd) {
+                        LeadingChrome(
+                            width = if (showRail) railWidth else 0.dp,
+                            onEnd = railOnEnd,
+                        ) { it.paneRole == PaneRole.Full }
                     }
                     Box(modifier = modifier.fillMaxSize()) {
                         // Over the wallpaper nothing would hide it, so there it goes while such a page shows
                         if (showRail && (overlap.value || !coverShown)) {
-                            Box(modifier = Modifier.onSizeChanged { railWidth = with(density) { it.width.toDp() } }) {
-                                MainRail(backStack, tabs, railJump, showLabels = windowSizeClass.heightSizeClass != WindowHeightSizeClass.Compact)
+                            Box(
+                                modifier = Modifier
+                                    .align(if (railOnEnd) Alignment.CenterEnd else Alignment.CenterStart)
+                                    .onSizeChanged { railWidth = with(density) { it.width.toDp() } },
+                            ) {
+                                MainRail(backStack, tabs, railJump, showLabels = windowSizeClass.heightSizeClass != WindowHeightSizeClass.Compact, onEnd = railOnEnd)
                             }
                         }
                         // The display lays out no container of its own: sheets and dialogs are emitted beside
@@ -291,8 +303,11 @@ fun AppNavDisplay(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .drawWithContent {
-                                    val left = if (coverShown || sheetShown || !showRail) 0f else railWidth.toPx()
-                                    clipRect(left = left, top = 0f, right = size.width, bottom = size.height) { this@drawWithContent.drawContent() }
+                                    // 随心握：侧栏在右时裁右侧给页面让位，在左时裁左侧
+                                    val room = if (coverShown || sheetShown || !showRail) 0f else railWidth.toPx()
+                                    val left = if (railOnEnd) 0f else room
+                                    val right = if (railOnEnd) size.width - room else size.width
+                                    clipRect(left = left, top = 0f, right = right, bottom = size.height) { this@drawWithContent.drawContent() }
                                 },
                         ) {
                             val pagePeek = remember { PagePeek() }
@@ -377,11 +392,11 @@ private class RailJump {
  * that tab; choosing the tab already shown, with nothing open, refreshes it.
  */
 @Composable
-private fun MainRail(backStack: NavBackStack<NavKey>, tabs: MainTabs, jump: RailJump, showLabels: Boolean) {
+private fun MainRail(backStack: NavBackStack<NavKey>, tabs: MainTabs, jump: RailJump, showLabels: Boolean, onEnd: Boolean) {
     val items = rememberMainTabItems(tabs)
     val selectedIndex = items.indexOfFirst { it.id == tabs.selected }.coerceAtLeast(0)
     // Chrome, its labels growing only so far with the text size, as the bars' do
-    CapTextScale { MainRailContent(backStack, tabs, jump, showLabels, items, selectedIndex) }
+    CapTextScale { MainRailContent(backStack, tabs, jump, showLabels, items, selectedIndex, onEnd) }
 }
 
 @Composable
@@ -392,6 +407,7 @@ private fun MainRailContent(
     showLabels: Boolean,
     items: ImmutableList<NavigationItem>,
     selectedIndex: Int,
+    onEnd: Boolean,
 ) {
     NavigationRail(
         currentPosition = selectedIndex,
@@ -413,5 +429,6 @@ private fun MainRailContent(
         },
         navigationItems = items,
         showLabels = showLabels,
+        onEnd = onEnd,
     )
 }

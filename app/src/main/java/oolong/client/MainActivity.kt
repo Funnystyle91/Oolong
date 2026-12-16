@@ -141,6 +141,7 @@ import oolong.client.ui.designsystem.Dialog
 import oolong.client.ui.designsystem.DialogNegativeButton
 import oolong.client.ui.designsystem.DialogPositiveButton
 import oolong.client.ui.designsystem.LocalPageShortcuts
+import oolong.client.utils.GripStateHolder
 import oolong.client.ui.designsystem.LocalWallpaperGlass
 import oolong.client.ui.designsystem.PageShortcuts
 import oolong.client.ui.designsystem.Sizes
@@ -176,6 +177,10 @@ val LocalNotificationCountFlow =
 val LocalDevicePosture =
     staticCompositionLocalOf<State<DevicePosture>> { throw IllegalStateException("not allowed here!") }
 
+// 荣耀 AI 随心握：握持状态（GRIP_UNKNOWN/LEFT/RIGHT）桥接到 Compose，变化即触发重组
+val LocalGripState =
+    staticCompositionLocalOf<Int> { GripStateHolder.GRIP_UNKNOWN }
+
 // Tieba links from outside the app, opened natively when they have a counterpart
 private val EXTERNAL_LINK_SCHEMES = setOf("http", "https", "tbfrs", "tbpb", "com.baidu.tieba")
 
@@ -194,6 +199,10 @@ open class MainActivity : AppCompatActivity() {
     private val newMessageReceiver: BroadcastReceiver = NewMessageReceiver()
     private var messageReceiverRegistered = false
     private var firstStart = true
+
+    // 荣耀 AI 随心握：把官方握持状态桥接到 Compose（snapshot state，变化即触发重组）
+    private val gripState = mutableStateOf(GripStateHolder.GRIP_UNKNOWN)
+    private val gripObserver: (Int) -> Unit = { gripState.value = it }
 
     private val notificationCountFlow: MutableSharedFlow<Int> =
         MutableSharedFlow(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -346,6 +355,9 @@ open class MainActivity : AppCompatActivity() {
         val iconDone = Process.getStartUptimeMillis() + SPLASH_ICON_MILLIS
         installSplashScreen().setKeepOnScreenCondition { SystemClock.uptimeMillis() < iconDone }
         super.onCreate(savedInstanceState)
+        // 荣耀 AI 随心握：查询设备支持状态并构建官方监听器（仅一次），注册观察者桥接给 Compose
+        GripStateHolder.firstInit(this)
+        GripStateHolder.addObserver(gripObserver)
         // Formatting that reads the default locale, such as counts, follows the app's language,
         // which before Android 13 only reaches the activity's configuration
         resources.configuration.locales[0]?.let { Locale.setDefault(it) }
@@ -454,6 +466,23 @@ open class MainActivity : AppCompatActivity() {
         super.onWindowFocusChanged(hasFocus)
         // Only a focused window is given the clipboard
         if (hasFocus && !alone) ClipBoardLinkDetector.check(this, lifecycleScope)
+    }
+
+    // 荣耀 AI 随心握：跟随生命周期注册/解注册官方监听器
+    // （onResume 注册可补推当前握持状态，解决首开/切回前台不跟手）
+    override fun onResume() {
+        super.onResume()
+        GripStateHolder.register(this)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        GripStateHolder.unregister(this)
+    }
+
+    override fun onDestroy() {
+        GripStateHolder.removeObserver(gripObserver)
+        super.onDestroy()
     }
 
     private fun openClipBoardLink(link: ClipBoardLink) {
@@ -788,6 +817,7 @@ open class MainActivity : AppCompatActivity() {
         CompositionLocalProvider(
             LocalNotificationCountFlow provides notificationCountFlow,
             LocalDevicePosture provides devicePostureFlow.collectAsState(),
+            LocalGripState provides gripState.value,
         ) {
             content()
         }

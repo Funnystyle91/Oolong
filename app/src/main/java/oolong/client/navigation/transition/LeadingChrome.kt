@@ -27,7 +27,12 @@ import oolong.client.ui.designsystem.LocalNavigationRailShown
  * one over the whole window, goes over it instead, as a cover goes over everything.
  */
 @Immutable
-class LeadingChrome(val width: Dp, private val coversEntry: (NavEntry<*>) -> Boolean) {
+class LeadingChrome(
+    val width: Dp,
+    private val coversEntry: (NavEntry<*>) -> Boolean,
+    /** 随心握：chrome 是否在该侧（true=右侧/trailing，默认 false=左侧/leading）。 */
+    val onEnd: Boolean = false,
+) {
     /** Whether [entry] is a page going over the chrome. */
     fun covers(entry: NavEntry<*>): Boolean = coversEntry(entry)
 
@@ -47,11 +52,16 @@ fun BesideLeadingChrome(entry: NavEntry<*>?, content: @Composable () -> Unit) {
     val chrome = LocalLeadingChrome.current
     // One layout whichever it is, so a page keeps its state as the chrome is first measured
     val beside = chrome != null && chrome.width > 0.dp && (entry == null || !chrome.covers(entry))
+    val c = if (beside) chrome!! else null
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(start = if (beside) chrome!!.width else 0.dp)
-            .then(if (beside) Modifier.consumeWindowInsets(LeadingInsets) else Modifier),
+            // 随心握：侧栏在右时页面从右侧让位，在左时仍从左侧让位
+            .padding(
+                start = if (c != null && !c.onEnd) c.width else 0.dp,
+                end = if (c != null && c.onEnd) c.width else 0.dp,
+            )
+            .then(if (c != null) Modifier.consumeWindowInsets(if (c.onEnd) TrailingInsets else LeadingInsets) else Modifier),
     ) {
         CompositionLocalProvider(LocalNavigationRailShown provides beside, content = content)
     }
@@ -59,3 +69,6 @@ fun BesideLeadingChrome(entry: NavEntry<*>?, content: @Composable () -> Unit) {
 
 private val LeadingInsets: WindowInsets
     @Composable get() = WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Start)
+
+private val TrailingInsets: WindowInsets
+    @Composable get() = WindowInsets.systemBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.End)

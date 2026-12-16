@@ -229,6 +229,10 @@ dependencies {
     // Local Files
 //    implementation fileTree(include: ["*.jar"], dir: "libs")
 
+    // 荣耀 AI 随心握（SmartGrip）：本地内置 AAR（app/libs），避免 GitHub Actions 拉取
+    // developer.hihonor.com 国内仓库导致依赖解析失败；非荣耀设备自动跳过、零副作用。
+    implementation(files("libs/smartgripkit.aar"))
+
     implementation(libs.godaddy.color.picker)
 
     implementation(libs.lottie)

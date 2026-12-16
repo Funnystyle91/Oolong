@@ -99,7 +99,9 @@ import androidx.compose.ui.util.fastForEachIndexed
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import oolong.client.LocalGripState
 import oolong.client.R
+import oolong.client.utils.GripStateHolder
 import oolong.client.ui.designsystem.ChromeStyle
 import oolong.client.ui.designsystem.ContextMenuItem
 import oolong.client.ui.designsystem.LocalChromeStyle
@@ -145,6 +147,7 @@ fun NavigationRail(
     showLabels: Boolean,
     modifier: Modifier = Modifier,
     themeColors: ExtendedColors = ExtendedTheme.colors,
+    onEnd: Boolean = false,
 ) {
     val itemWidth = if (showLabels) NavItemWidth else NavItemCollapsedWidth
     val itemHeight = if (showLabels) NavItemHeight else NavItemCollapsedWidth
@@ -174,7 +177,7 @@ fun NavigationRail(
             .fillMaxHeight()
             .windowInsetsPadding(
                 WindowInsets.systemBars.union(WindowInsets.displayCutout)
-                    .only(WindowInsetsSides.Vertical + WindowInsetsSides.Start)
+                    .only(WindowInsetsSides.Vertical + if (onEnd) WindowInsetsSides.End else WindowInsetsSides.Start)
             )
             .padding(horizontal = NavPillMargin),
         contentAlignment = Alignment.Center,
@@ -434,6 +437,14 @@ fun FloatingNavBar(
         navigationItems[index].onClick?.invoke()
     }
 
+    // 荣耀 AI 随心握：悬浮胶囊按握持侧贴边——左手贴左、右手贴右、未握持居中。
+    // 容器已含 navigationBars/displayCutout 的水平内边距，贴边不会压到系统栏或刘海。
+    val gripSide = LocalGripState.current
+    val barAlignment = when (gripSide) {
+        GripStateHolder.GRIP_LEFT -> Alignment.BottomStart
+        GripStateHolder.GRIP_RIGHT -> Alignment.BottomEnd
+        else -> Alignment.TopCenter
+    }
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
@@ -442,7 +453,7 @@ fun FloatingNavBar(
                     .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
             )
             .height(FloatingNavBarHeight),
-        contentAlignment = Alignment.TopCenter,
+        contentAlignment = barAlignment,
     ) {
         val searchSpace = if (onSearchButtonPlaced != null) NavItemHeight + NavPillPadding * 2 + SearchButtonGap else 0.dp
         val fullItemWidth = minOf(
