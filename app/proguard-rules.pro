@@ -218,3 +218,10 @@
 -if interface * { @retrofit2.http.* <methods>; }
 -keep,allowobfuscation interface <1>
 
+# 荣耀 AI 随心握（SmartGrip）：保留官方 SDK 类与监听器匿名子类
+-keep class com.hihonor.smartgripkit.** { *; }
+-keep class * extends com.hihonor.smartgripkit.SmartGripEventListener { *; }
+-dontwarn com.hihonor.smartgripkit.**
+# HwFoldScreenManagerEx 由荣耀系统提供，非荣耀设备不存在；R8 只做引用校验，不参与打包
+-dontwarn com.hihonor.android.fsm.**
+
