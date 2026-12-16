@@ -91,7 +91,10 @@ def main():
     package, version_code, version_name = badging(args.apk)
     if package != "oolong.client":
         sys.exit(f"not Oolong: {package}")
-    if RELEASE_CERT_SHA256 not in signer_digests(args.apk):
+    digests = signer_digests(args.apk)
+    if RELEASE_CERT_SHA256 not in digests:
+        print(f"expected cert sha256: {RELEASE_CERT_SHA256}", file=sys.stderr)
+        print(f"actual cert sha256: {sorted(digests)}", file=sys.stderr)
         sys.exit("not signed with the configured release key; refusing to publish")
     if args.check:
         print(version_name)
