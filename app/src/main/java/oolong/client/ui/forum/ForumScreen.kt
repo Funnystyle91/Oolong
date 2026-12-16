@@ -64,10 +64,10 @@ import oolong.client.ui.designsystem.rememberSharedHeaderState
 import oolong.client.ui.designsystem.sharedHeaderPinned
 import oolong.client.ui.designsystem.states.DefaultErrorScreen
 import oolong.client.ui.designsystem.states.StateScreen
-import oolong.client.utils.GripStateHolder
 import oolong.client.ui.designsystem.theme.Symbols
 import oolong.client.ui.designsystem.toListStart
 import oolong.client.ui.designsystem.underSharedHeader
+import oolong.client.utils.GripStateHolder
 import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.PressFeedback
 import oolong.core.designsystem.theme.pressScale

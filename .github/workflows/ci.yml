@@ -117,13 +117,16 @@ jobs:
           java-version: "17"
           distribution: "zulu"
 
-      # Pull requests from forks get no secrets, and build with the debug key
+      # Push and manual builds must use the release key so the APK installs over the previous
+      # release. Pull requests from forks get no secrets and still build with the debug key.
       - name: Release key
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          REQUIRE_SIGNING: "1"
         run: tools/release/ci-signing.sh
 
       - name: Set up Gradle

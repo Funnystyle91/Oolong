@@ -320,8 +320,10 @@ fun GlassScaffold(
                     topBarPlaceables.forEach { it.place(0, 0) }
                     fabPlaceables.forEach {
                         // 随心握：fabAtStart 时贴物理左，否则维持原布局方向尾部逻辑
-                        val x = if (fabAtStart) left + margin
-                        else if (isLtr) width - right - margin - fabWidth else left + margin
+                        val x =
+                            if (fabAtStart) left + margin
+                            else if (isLtr) width - right - margin - fabWidth
+                            else left + margin
                         it.place(x, height - bottom - margin - fabHeight)
                     }
                     snackbarPlaceables.forEach {

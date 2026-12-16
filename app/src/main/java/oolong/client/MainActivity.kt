@@ -141,7 +141,6 @@ import oolong.client.ui.designsystem.Dialog
 import oolong.client.ui.designsystem.DialogNegativeButton
 import oolong.client.ui.designsystem.DialogPositiveButton
 import oolong.client.ui.designsystem.LocalPageShortcuts
-import oolong.client.utils.GripStateHolder
 import oolong.client.ui.designsystem.LocalWallpaperGlass
 import oolong.client.ui.designsystem.PageShortcuts
 import oolong.client.ui.designsystem.Sizes
@@ -167,6 +166,7 @@ import oolong.client.util.newIntentFilter
 import oolong.client.util.requestIgnoreBatteryOptimizations
 import oolong.client.util.requestPermission
 import oolong.client.util.toastShort
+import oolong.client.utils.GripStateHolder
 import oolong.core.designsystem.theme.SmoothCornerShape
 import java.io.File
 import java.util.Locale

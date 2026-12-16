@@ -101,7 +101,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import oolong.client.LocalGripState
 import oolong.client.R
-import oolong.client.utils.GripStateHolder
 import oolong.client.ui.designsystem.ChromeStyle
 import oolong.client.ui.designsystem.ContextMenuItem
 import oolong.client.ui.designsystem.LocalChromeStyle
@@ -121,6 +120,7 @@ import oolong.client.ui.designsystem.theme.ExtendedColors
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.Symbols
 import oolong.client.ui.designsystem.theme.White
+import oolong.client.utils.GripStateHolder
 import oolong.core.designsystem.theme.Corners
 import oolong.core.designsystem.theme.LocalReduceMotion
 import oolong.core.designsystem.theme.Motion
@@ -443,7 +443,7 @@ fun FloatingNavBar(
     val barAlignment = when (gripSide) {
         GripStateHolder.GRIP_LEFT -> Alignment.BottomStart
         GripStateHolder.GRIP_RIGHT -> Alignment.BottomEnd
-        else -> Alignment.TopCenter
+        else -> Alignment.BottomCenter
     }
     BoxWithConstraints(
         modifier = modifier
