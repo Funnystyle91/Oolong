@@ -29,9 +29,9 @@ import oolong.client.ui.designsystem.LocalNavigationRailShown
 @Immutable
 class LeadingChrome(
     val width: Dp,
-    private val coversEntry: (NavEntry<*>) -> Boolean,
     /** 随心握：chrome 是否在该侧（true=右侧/trailing，默认 false=左侧/leading）。 */
     val onEnd: Boolean = false,
+    private val coversEntry: (NavEntry<*>) -> Boolean,
 ) {
     /** Whether [entry] is a page going over the chrome. */
     fun covers(entry: NavEntry<*>): Boolean = coversEntry(entry)
