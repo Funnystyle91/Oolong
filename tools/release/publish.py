@@ -28,7 +28,8 @@ import urllib.request
 ACCOUNT_ID = "ed899b858f579425335f6c5e9bc52bc6"
 BUCKET = "oolong-releases"
 HOST = "https://oolong.huanchengfly.top"
-RELEASE_CERT_SHA256 = "9cbc612f0bbdfba80000d021cd73b1e6e619c186fdc6b32f1e11382bd9e4b725"
+# Fork 定制构建沿用本机已有的 FluxTie 签名证书，保证定制包之间可覆盖安装。
+RELEASE_CERT_SHA256 = "5cee2fe3159e755e7edc3487bf8a69c6536d08e0ee71cf91542352f0139ff8d"
 
 
 def build_tool(name):
@@ -91,7 +92,7 @@ def main():
     if package != "oolong.client":
         sys.exit(f"not Oolong: {package}")
     if RELEASE_CERT_SHA256 not in signer_digests(args.apk):
-        sys.exit("not signed with the Oolong release key (Astral Studio); refusing to publish")
+        sys.exit("not signed with the configured release key; refusing to publish")
     if args.check:
         print(version_name)
         return
