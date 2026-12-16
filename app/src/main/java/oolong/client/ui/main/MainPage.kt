@@ -129,11 +129,10 @@ fun MainPage(
     LaunchedEffect(Unit) {
         snapshotFlow { tabs.selected }.drop(1).collect { if (search.open) currentCloseSearch() }
     }
-    val searchKeptAtTop by settingAsState(SettingKeys.SearchAtTop)
     // Beside the rail, whose tabs run down the side, the pages don't swipe
     val swipeTabs by settingAsState(SettingKeys.MainTabSwipe)
-    // Beside the rail there is no bar to put it by: it stands at the top of the list
-    val searchAtTop = searchKeptAtTop || !showBottomNavigation
+    // 定制：搜索入口固定在顶部，底栏不再为搜索按钮留位，胶囊更窄，适配单手握持
+    val searchAtTop = true
 
     ProvideNavigator(navigator = navigator) {
         // The bar folds to its icons as a tab's content goes on and unfolds as it comes back; it

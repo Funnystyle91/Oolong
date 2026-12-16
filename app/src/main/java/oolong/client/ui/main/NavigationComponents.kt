@@ -332,9 +332,10 @@ private val BadgeEnter get() = fadeIn(Motion.fadeIn()) + scaleIn(Motion.pop(), i
 private val BadgeExit get() = fadeOut(Motion.fadeOut()) + scaleOut(Motion.dismiss(), targetScale = 0.4f)
 
 private val NavPillShape = SmoothCornerShape.Capsule
-private val NavPillPadding = 6.dp
-private val NavItemWidth = 68.dp
-private val NavItemCollapsedWidth = 52.dp
+private val NavPillPadding = 5.dp
+// 定制：导航项收窄，胶囊更短，便于单手握持时拇指够到全部标签
+private val NavItemWidth = 56.dp
+private val NavItemCollapsedWidth = 46.dp
 private val NavItemHeight = 52.dp
 private val NavItemCollapsedHeight = 40.dp
 internal val NavPillMargin = 12.dp
