@@ -121,6 +121,9 @@ fun GlassScaffold(
     shareContentHaze: Boolean = false,
     largeTitle: Boolean = false,
     pageScroll: PageScrollState = rememberPageScrollState(),
+    // 荣耀 AI 随心握：悬浮按钮贴物理左（true）还是按布局方向默认在尾部（false）。
+    // 默认 false，其他页面行为不变；贴吧页按握持侧传入。
+    fabAtStart: Boolean = false,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val density = LocalDensity.current
@@ -316,7 +319,9 @@ fun GlassScaffold(
                     contentPlaceables.forEach { it.place(0, 0) }
                     topBarPlaceables.forEach { it.place(0, 0) }
                     fabPlaceables.forEach {
-                        val x = if (isLtr) width - right - margin - fabWidth else left + margin
+                        // 随心握：fabAtStart 时贴物理左，否则维持原布局方向尾部逻辑
+                        val x = if (fabAtStart) left + margin
+                        else if (isLtr) width - right - margin - fabWidth else left + margin
                         it.place(x, height - bottom - margin - fabHeight)
                     }
                     snackbarPlaceables.forEach {

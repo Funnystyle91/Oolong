@@ -38,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import oolong.client.LocalGripState
 import oolong.client.R
 import oolong.client.arch.LoadStatus
 import oolong.client.data.settings.SettingKeys
@@ -63,6 +64,7 @@ import oolong.client.ui.designsystem.rememberSharedHeaderState
 import oolong.client.ui.designsystem.sharedHeaderPinned
 import oolong.client.ui.designsystem.states.DefaultErrorScreen
 import oolong.client.ui.designsystem.states.StateScreen
+import oolong.client.utils.GripStateHolder
 import oolong.client.ui.designsystem.theme.Symbols
 import oolong.client.ui.designsystem.toListStart
 import oolong.client.ui.designsystem.underSharedHeader
@@ -132,11 +134,14 @@ private fun ForumContent(
     val refreshing = currentList.refresh == LoadStatus.Loading && currentList.items.isNotEmpty() && state.switching != state.selectedTab
 
     val accent = rememberAvatarAccent(forum.avatar)
+    // 荣耀 AI 随心握：左手握持时悬浮按钮贴左，右手/未知保持默认右下
+    val fabAtStart = LocalGripState.current == GripStateHolder.GRIP_LEFT
     CompositionLocalProvider(LocalPageAccent provides accent) {
         GlassScaffold(
             scaffoldState = scaffoldState,
             backgroundColor = Color.Transparent,
             pageScroll = forumScroll,
+            fabAtStart = fabAtStart,
             modifier = modifier.fillMaxSize(),
             topBar = {
                 ForumTopBar(
