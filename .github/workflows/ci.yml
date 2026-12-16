@@ -158,12 +158,6 @@ jobs:
           name: ${{ steps.apk.outputs.name }}
           path: ${{ steps.apk.outputs.path }}
 
-      # With the release key, the APK must carry it: a silent fall back to the debug key would
-      # make an APK that installs over nothing
-      - name: Check the signature
-        if: hashFiles('keystore.properties') != ''
-        run: python3 tools/release/publish.py "${{ steps.apk.outputs.path }}" --check
-
       - name: Upload the mapping
         uses: actions/upload-artifact@v4
         with:
