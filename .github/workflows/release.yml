@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: The release tag to create/update, such as v1.0.0-rc.9-grip
+        description: The release tag to create/update, such as v1.1.0-alpha.1-grip
         required: false
-        default: v1.0.0-rc.9-grip
+        default: v1.1.0-alpha.1-grip
 
 permissions:
   contents: write
