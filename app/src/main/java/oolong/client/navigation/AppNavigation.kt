@@ -44,11 +44,13 @@ import oolong.client.navigation.transition.PagePeek
 import oolong.client.navigation.transition.PageTransitions
 import oolong.client.navigation.transition.rememberPageScenes
 import oolong.client.ui.captcha.CaptchaPage
+import oolong.client.ui.chat.PrivateChatPage
 import oolong.client.ui.designsystem.LocalNavigationRailShown
 import oolong.client.ui.designsystem.adaptive.LocalWindowSizeClass
 import oolong.client.ui.designsystem.adaptive.WindowHeightSizeClass
 import oolong.client.ui.designsystem.adaptive.WindowWidthSizeClass
 import oolong.client.ui.designsystem.theme.CapTextScale
+import oolong.client.ui.drafts.DraftsPage
 import oolong.client.ui.editor.ImageEditorHost
 import oolong.client.ui.forum.ForumPage
 import oolong.client.ui.forum.detail.ForumDetailPage
@@ -66,6 +68,7 @@ import oolong.client.ui.main.NavigationItem
 import oolong.client.ui.main.NavigationRail
 import oolong.client.ui.main.notifications.NotificationsPage
 import oolong.client.ui.main.rememberMainTabItems
+import oolong.client.ui.newthread.NewThreadPage
 import oolong.client.ui.offline.OfflineThreadsPage
 import oolong.client.ui.photoview.LocalPhotoFloors
 import oolong.client.ui.photoview.PhotoViewerHost
@@ -128,6 +131,7 @@ private fun KeyContent(key: Key) {
         is ForumSearchPostKey -> ForumSearchPostPage(key)
         is UserProfileKey -> UserProfilePage(key)
         is UserFollowsKey -> UserFollowsPage(key)
+        is PrivateChatKey -> PrivateChatPage(key)
         EditProfileKey -> EditProfilePage()
         is NotificationsKey -> NotificationsPage(initialTab = key.initialTab)
         is SearchKey -> SearchPage(keyword = key.keyword)
@@ -135,10 +139,12 @@ private fun KeyContent(key: Key) {
         ThreadStoreKey -> ThreadStorePage()
         LikesKey -> LikesPage()
         OfflineThreadsKey -> OfflineThreadsPage()
+        DraftsKey -> DraftsPage()
         HotTopicListKey -> HotTopicListPage()
         is TopicKey -> TopicPage(key)
         is WebViewKey -> WebViewPage(key.initialUrl)
         is CaptchaKey -> CaptchaPage(key)
+        is NewThreadKey -> NewThreadPage(key)
         LoginKey -> LoginPage()
         SettingsKey -> SettingsPage()
         AccountManageKey -> AccountManagePage()
@@ -173,7 +179,7 @@ private fun KeyContent(key: Key) {
 /** Where [this] goes when two panes fit; null for pages that show over others. */
 internal val Key.paneRole: PaneRole?
     get() = when (this) {
-        MainKey, is ForumKey, is SearchKey, HistoryKey, ThreadStoreKey, LikesKey, OfflineThreadsKey, HotTopicListKey, is TopicKey,
+        MainKey, is ForumKey, is SearchKey, HistoryKey, ThreadStoreKey, LikesKey, OfflineThreadsKey, DraftsKey, HotTopicListKey, is TopicKey,
         is ForumSearchPostKey, SettingsKey, is NotificationsKey -> PaneRole.List
 
         // The reader takes the whole window, laying out its own contents beside the text when wide
@@ -191,7 +197,7 @@ private val Key.readsAtWidth: Boolean
 
 /** Whether [this] is done and left, as logging in or reporting a post, shown as a sheet on wide windows. */
 private val Key.isTask: Boolean
-    get() = this == LoginKey || (this is WebViewKey && task) || this is CaptchaKey
+    get() = this == LoginKey || (this is WebViewKey && task) || this is CaptchaKey || this is NewThreadKey
 
 private fun Key.metadata(): Map<String, Any> = when (presentation) {
     Presentation.Sheet -> BottomSheetSceneStrategy.bottomSheet()

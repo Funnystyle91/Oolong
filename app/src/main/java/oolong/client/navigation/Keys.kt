@@ -23,6 +23,8 @@ data class ThreadKey(
     val scrollToReply: Boolean = false,
     /** Read from the copy saved to read offline. */
     val offline: Boolean = false,
+    /** A reply's draft to take up once the thread is open, by its key. */
+    val replyDraft: String? = null,
 ) : Key
 
 /** 沉浸阅读 of a thread: its author's floors as one text. */
@@ -87,6 +89,10 @@ data class UserProfileKey(val uid: Long, val tab: UserTab = UserTab.Threads) : K
 @Serializable
 data class UserFollowsKey(val uid: Long, val fans: Boolean, val name: String) : Key
 
+/** The private conversation with user [peerId]; [name] and [portrait] head it until its messages load. */
+@Serializable
+data class PrivateChatKey(val peerId: Long, val name: String = "", val portrait: String = "") : Key
+
 @Serializable
 data object EditProfileKey : Key
 
@@ -112,6 +118,9 @@ data object LikesKey : Key
 data object OfflineThreadsKey : Key
 
 @Serializable
+data object DraftsKey : Key
+
+@Serializable
 data object HotTopicListKey : Key
 
 /** A hot topic, by [id], or by [name] alone when only that is known, as in links in posts. */
@@ -124,6 +133,20 @@ data class TopicKey(val id: Long, val name: String) : Key
  */
 @Serializable
 data class WebViewKey(val initialUrl: String, val task: Boolean = false) : Key
+
+/** Starting a thread in a forum, with the moderators' [tabs] it can be filed under. */
+@Serializable
+data class NewThreadKey(
+    val forumId: Long,
+    val forumName: String,
+    val tabs: List<Tab> = emptyList(),
+    val tbs: String? = null,
+    /** The draft to take up again, by its key; null for a new thread. */
+    val draft: String? = null,
+) : Key {
+    @Serializable
+    data class Tab(val id: Int, val name: String)
+}
 
 /**
  * The server's captcha at [url], asked for by a post waiting to be sent again; [request] names

@@ -131,6 +131,7 @@ private val ChipShape = Corners.full
  *   dragged, so the text takes the room left
  * @param handle the drag handle at the top, which the host wires to resize the composer
  * @param hasTail whether a little tail is set in settings, which shows the chip that turns it off
+ * @param mentions whom an `@` being typed may mean, under the text
  */
 @Composable
 fun ReplyComposerContent(
@@ -145,6 +146,7 @@ fun ReplyComposerContent(
     onEvent: (ReplyComposerEvent) -> Unit,
     handle: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    mentions: @Composable () -> Unit = {},
     onThumbnailPlaced: (index: Int, bounds: Rect) -> Unit = { _, _ -> },
 ) {
     val colors = ExtendedTheme.colors
@@ -214,6 +216,7 @@ fun ReplyComposerContent(
                     }
                 ),
         )
+        mentions()
         Reveal(state.images.takeIf { it.isNotEmpty() }) { images ->
             PictureStrip(
                 images = images,
@@ -268,6 +271,15 @@ fun ReplyComposerContent(
                 enabled = canAttachImages && state.images.size < MaxImages,
                 badge = state.images.size.takeIf { it > 0 },
                 onClick = { onEvent(ReplyComposerEvent.PickImages) },
+            )
+            ComposerIconButton(
+                icon = Symbols.AlternateEmail,
+                contentDescription = stringResource(id = R.string.insert_mention),
+                enabled = !state.busy,
+                onClick = {
+                    if (state.panel != ReplyPanelType.NONE) onEvent(ReplyComposerEvent.ShowPanel(ReplyPanelType.NONE))
+                    editor.startMention()
+                },
             )
             Spacer(modifier = Modifier.weight(1f))
             // Only once there is something to keep, coming and going by fading
@@ -408,7 +420,7 @@ private fun ReplyErrorRow(error: ReplyError, onEvent: (ReplyComposerEvent) -> Un
 
 /** A line under the header for what the person should know before sending, with what to do about it. */
 @Composable
-private fun NoticeRow(
+internal fun NoticeRow(
     icon: ImageVector,
     text: String,
     actions: @Composable () -> Unit,
@@ -439,7 +451,7 @@ private fun NoticeRow(
 private val WarnColor = Color(0xFFD9822B)
 
 @Composable
-private fun RowButton(text: String, onClick: () -> Unit) {
+internal fun RowButton(text: String, onClick: () -> Unit) {
     val colors = ExtendedTheme.colors
     val press = remember { MutableInteractionSource() }
     Text(
@@ -456,7 +468,7 @@ private fun RowButton(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ToggleChip(
+internal fun ToggleChip(
     text: String,
     icon: ImageVector,
     checked: Boolean,
@@ -493,7 +505,7 @@ private fun ToggleChip(
  * `animateContentSize` aims for the height measured ahead, which stays at the first line.
  */
 @Composable
-private fun Modifier.springHeight(): Modifier {
+internal fun Modifier.springHeight(): Modifier {
     val height = remember { Animatable(Unmeasured) }
     var target by remember { mutableIntStateOf(-1) }
     LaunchedEffect(height) {
@@ -520,7 +532,7 @@ private val RemoveTarget = 36.dp
 
 /** The emoticons button, whose icon turns into the keyboard's while the panel shows. */
 @Composable
-private fun PanelButton(shown: Boolean, onClick: () -> Unit) {
+internal fun PanelButton(shown: Boolean, onClick: () -> Unit) {
     val colors = ExtendedTheme.colors
     val turn = remember { Animatable(if (shown) 1f else 0f, Motion.ProgressThreshold) }
     LaunchedEffect(shown) { turn.animateTo(if (shown) 1f else 0f, Motion.snap(Motion.ProgressThreshold)) }
@@ -672,7 +684,7 @@ private fun SendButton(busy: Boolean, enabled: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PictureStrip(
+internal fun PictureStrip(
     images: ImmutableList<String>,
     onAdd: () -> Unit,
     onRemove: (Int) -> Unit,

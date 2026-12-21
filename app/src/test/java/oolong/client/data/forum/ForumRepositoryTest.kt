@@ -4,6 +4,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import oolong.client.model.ForumDetail
@@ -34,6 +35,8 @@ import oolong.core.network.protos.ThreadInfo
 import oolong.core.network.protos.User
 import oolong.core.network.protos.VideoInfo
 import oolong.core.network.protos.forumRuleDetail.ForumRuleDetailResponseData
+import oolong.core.network.protos.forumRuleDetail.ForumRuleParagraph
+import oolong.core.network.protos.forumRuleDetail.ForumRuleSection
 import oolong.core.network.protos.frsPage.Classify
 import oolong.core.network.protos.frsPage.ForumInfo
 import oolong.core.network.protos.frsPage.FrsPageResponseData
@@ -123,6 +126,7 @@ class ForumRepositoryTest {
                 todaySignCount = 1_200, hasHead = true, ruleTitle = "吧规",
                 goodClasses = persistentListOf(GoodClass(0, "全部"), GoodClass(3, "攻略")),
                 tabs = persistentListOf(ForumTab.Good, ForumTab.Latest, ForumTab.Hot, ForumTab.Custom(99, "吧友互助", 15)),
+                postTabs = persistentListOf(ForumTab.Custom(99, "吧友互助", 15)),
             ),
             page.forum,
         )
@@ -280,6 +284,28 @@ class ForumRepositoryTest {
         assertEquals(
             persistentListOf(PostContent.Text(persistentListOf(TextSpan.Plain("第一句"), TextSpan.Plain("第二句")))),
             detail.rules.single().content,
+        )
+    }
+
+    @Test
+    fun `reads the rules in sections, each paragraph a block`() = runTest {
+        fun paragraph(text: String) = ForumRuleParagraph(content = listOf(PbContent(type = 0, text = text)))
+        coEvery { remote.forumRuleDetail(FORUM_ID) } returns forumRuleData(rules = emptyList()).copy(
+            sections = listOf(
+                ForumRuleSection(title = "禁违法信息", paragraphs = listOf(paragraph("严禁违法信息。"))),
+                ForumRuleSection(title = "禁止水贴", paragraphs = listOf(paragraph("不发无关内容。"), paragraph("不刷屏。"))),
+            ),
+        )
+
+        val rules = repository.forumRuleDetail(FORUM_ID).rules
+
+        fun text(vararg spans: String) = PostContent.Text(spans.map { TextSpan.Plain(it) }.toImmutableList())
+        assertEquals(
+            listOf(
+                ForumRuleItem("禁违法信息", persistentListOf(text("严禁违法信息。"))),
+                ForumRuleItem("禁止水贴", persistentListOf(text("不发无关内容。"), text("不刷屏。"))),
+            ),
+            rules,
         )
     }
 

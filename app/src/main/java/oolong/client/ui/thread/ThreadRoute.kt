@@ -8,7 +8,9 @@ import androidx.compose.material.rememberScaffoldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -27,11 +29,11 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import oolong.client.R
+import oolong.client.data.draft.DraftContent
 import oolong.client.data.post.ReplyTarget
 import oolong.client.data.settings.SettingKeys
 import oolong.client.data.settings.settingAsState
 import oolong.client.data.thread.ThreadSort
-import oolong.client.model.Post
 import oolong.client.model.PostContent
 import oolong.client.navigation.ForumKey
 import oolong.client.navigation.Navigator
@@ -50,6 +52,7 @@ import oolong.client.ui.photoview.PhotoFloors
 import oolong.client.ui.reply.ChromeSurface
 import oolong.client.ui.reply.ReplyTo
 import oolong.client.ui.reply.openInOfficialClient
+import oolong.client.ui.reply.participants
 import oolong.client.ui.reply.rememberReplyChromeState
 import oolong.client.ui.reply.rememberReplyComposer
 import oolong.client.util.TiebaUtil
@@ -65,6 +68,7 @@ fun ThreadRoute(
     navigator: Navigator,
     from: String,
     extra: ThreadPageExtra?,
+    replyDraft: String? = null,
     viewModel: ThreadViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -75,6 +79,19 @@ fun ThreadRoute(
     val scaffoldState = rememberScaffoldState()
     val chrome = rememberReplyChromeState()
     val reply = rememberReplyComposer(chrome)
+    val lzRole = stringResource(R.string.tip_lz)
+    val floorRole = stringResource(R.string.mention_role_floor)
+    reply.participants = {
+        val current = viewModel.state.value
+        val people = sequence {
+            current.thread?.author?.let { yield(it to lzRole) }
+            current.posts.items.forEach { item ->
+                yield(item.post.author to String.format(floorRole, item.post.floor))
+                item.post.subPosts.forEach { yield(it.author to "") }
+            }
+        }
+        participants(people, current.viewer.user?.id)
+    }
     val hideReply by settingAsState(SettingKeys.HideReply)
     val hideBlocked by settingAsState(SettingKeys.HideBlockedContent)
 
@@ -126,13 +143,16 @@ fun ThreadRoute(
     }
 
     val storeMarkDialog = rememberDialogState()
-    var storeMarkUpdate by remember { mutableStateOf<Post?>(null) }
+    // Kept with the dialog, which is shown again after the page is made anew, so it never asks about no floor
+    var storeMarkPostId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var storeMarkFloor by rememberSaveable { mutableIntStateOf(0) }
     // Only a stored thread may ask about its store mark on leaving; any other leaves by the navigation's
     // own back, so the gesture peeks
     MyBackHandler(enabled = chrome.surface == ChromeSurface.None && state.thread?.isStored == true) {
         val update = viewModel.storeMarkUpdate()
         if (update != null) {
-            storeMarkUpdate = update
+            storeMarkPostId = update.id
+            storeMarkFloor = update.floor
             storeMarkDialog.show()
         } else {
             navigator.navigateUp()
@@ -140,12 +160,37 @@ fun ThreadRoute(
     }
     ConfirmDialog(
         dialogState = storeMarkDialog,
-        onConfirm = { storeMarkUpdate?.let(viewModel::leaveUpdatingStoreMark) },
+        onConfirm = { storeMarkPostId?.let(viewModel::leaveUpdatingStoreMark) ?: navigator.navigateUp() },
         onCancel = { navigator.navigateUp() },
+        // Going back again leaves without moving the mark, as 取消 does
+        onBack = { navigator.navigateUp() },
     ) {
-        Text(text = stringResource(R.string.message_update_collect_mark, storeMarkUpdate?.floor ?: 0))
+        Text(text = stringResource(R.string.message_update_collect_mark, storeMarkFloor))
     }
 
+    // The reply's draft is listed by the thread's title
+    SideEffect { reply.threadTitle = state.thread?.title.orEmpty() }
+    // A draft taken up from the drafts opens the composer as it was left, once the thread is in
+    var draftOpened by rememberSaveable { mutableStateOf(replyDraft == null) }
+    val threadLoaded = state.thread != null
+    LaunchedEffect(threadLoaded) {
+        if (draftOpened || !threadLoaded || replyDraft == null) return@LaunchedEffect
+        draftOpened = true
+        val draft = reply.viewModel.draft(replyDraft) ?: return@LaunchedEffect
+        val content = draft.content as? DraftContent.Reply ?: return@LaunchedEffect
+        reply.open(
+            target = ReplyTarget(
+                forumId = draft.forumId,
+                forumName = draft.forumName,
+                threadId = draft.threadId,
+                postId = draft.postId.takeIf { it != 0L },
+                subPostId = draft.subPostId.takeIf { it != 0L },
+                replyUserId = content.replyUserId,
+            ),
+            replyTo = content.replyTo?.let { ReplyTo(it.name, it.portrait, it.floor, it.quote) },
+            subPostAuthor = content.subPostAuthor?.takeIf { it.size == 2 }?.let { it[0] to it[1] },
+        )
+    }
     val onEvent: (ThreadEvent) -> Unit = remember(viewModel, navigator, context, coroutineScope, listState, reply, copySheets) {
         { event ->
             val current = viewModel.state.value
@@ -184,6 +229,7 @@ fun ThreadRoute(
                 ThreadEvent.OpenMenu -> Unit
                 ThreadEvent.AgreeThread -> viewModel.agreeThread()
                 is ThreadEvent.AgreePost -> viewModel.agreePost(event.postId)
+                is ThreadEvent.AgreeSubPost -> viewModel.agreeSubPost(event.subPost)
                 is ThreadEvent.ShowMoreSubPosts -> viewModel.openSubPosts(event.post)
                 is ThreadEvent.ShowFewerSubPosts -> viewModel.closeSubPosts(event.postId)
                 is ThreadEvent.Vote -> viewModel.vote(event.optionIds)
@@ -223,7 +269,9 @@ fun ThreadRoute(
                             threadId = thread.id,
                             postId = event.post.id,
                             subPostId = event.subPostId,
-                            loadFromSubPost = false,
+                            // A reply opened in place may be past the first page, so the page loads
+                            // around it; those the thread came with are on the first page
+                            loadFromSubPost = event.subPostId != 0L && event.post.subPosts.none { it.id == event.subPostId },
                             previewIds = event.post.subPosts.map { it.id },
                         )
                     )

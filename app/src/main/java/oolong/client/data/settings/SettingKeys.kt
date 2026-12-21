@@ -53,7 +53,7 @@ object SettingKeys {
     /** Whether motion is reduced (see LocalReduceMotion), besides by the system turning animations off. */
     val ReduceMotion = Setting.boolean("reduceMotion", false)
 
-    val ForumFabFunction = Setting.string("forumFabFunction", "hide")
+    val ForumFabFunction = Setting.string("forumFabFunction", "post")
 
     /** The name of a [oolong.client.ui.thread.SubPostStyle]. */
     val SubPostStyle = Setting.string("subPostStyle", "Timeline")
@@ -98,6 +98,8 @@ object SettingKeys {
     val PicWatermarkType = Setting.string("pic_watermark_type", "2")
 
     val PostOrReplyWarning = Setting.boolean("postOrReplyWarning", true)
+
+    val PrivateMessageWarning = Setting.boolean("privateMessageWarning", true)
 
     val Radius = Setting.int("radius", 8)
 

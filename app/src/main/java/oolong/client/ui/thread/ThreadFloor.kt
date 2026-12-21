@@ -52,11 +52,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -162,6 +164,15 @@ private val NameToBody = 8.dp
 
 private val SubPostAvatarSize = 22.dp
 
+/** A reply's avatar on the replies' own page in the classic style, a size under a floor's. */
+private val SubPostFloorAvatarSize = 28.dp
+
+/** From the name to the text of a reply laid out as a floor, a little closer than a floor's. */
+private val SubPostFloorNameToBody = 6.dp
+
+/** Between replies laid out as floors. */
+private val SubPostFloorGap = 20.dp
+
 /** A reply's picture: at most this share of the text's width, and no taller than the cap. */
 private const val ReplyImageWidthFraction = 0.6f
 private val ReplyImageMaxHeight = 240.dp
@@ -201,6 +212,7 @@ private val StickyEndGap = 40.dp
  * @param stickBelow where the visible top chrome ends, in pixels from the end of the list's top
  * padding, for the avatar to stick below
  * @param startsRule whether this is the first floor of the list, where the rule starts at the avatar
+ * @param showFloor whether the avatar carries the floor's number, which a page titled with it leaves off
  */
 @Composable
 fun ThreadFloor(
@@ -213,6 +225,7 @@ fun ThreadFloor(
     modifier: Modifier = Modifier,
     stickBelow: () -> Int = { 0 },
     startsRule: Boolean = false,
+    showFloor: Boolean = true,
     isStoreMark: Boolean = false,
     canDelete: Boolean = false,
     photoViewData: (PostContent.Image) -> PhotoViewData? = { null },
@@ -362,6 +375,7 @@ fun ThreadFloor(
             }
             FloorBadge(
                 post = post,
+                showFloor = showFloor,
                 onClick = { onEvent(ThreadEvent.OpenUser(post.author.id)) },
                 modifier = Modifier
                     .padding(start = GutterStart, top = FloorTop)
@@ -382,7 +396,7 @@ fun ThreadFloor(
  * past the avatar, up to the gutter, and past that gets smaller, keeping to one line.
  */
 @Composable
-private fun FloorBadge(post: Post, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun FloorBadge(post: Post, showFloor: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val background = ExtendedTheme.colors.background
     Box(modifier = modifier, contentAlignment = Alignment.TopCenter) {
         Box(contentAlignment = Alignment.BottomCenter) {
@@ -394,7 +408,7 @@ private fun FloorBadge(post: Post, onClick: () -> Unit, modifier: Modifier = Mod
                     .clip(CircleShape)
                     .background(background)
                     .clickable(interactionSource = press, indication = PressFeedback.overlay(CircleShape), onClick = onClick)
-                    .padding(bottom = 8.dp),
+                    .padding(bottom = if (showFloor) 8.dp else 0.dp),
             ) {
                 Avatar(
                     data = StringUtil.getAvatarUrl(post.author.portrait),
@@ -403,6 +417,7 @@ private fun FloorBadge(post: Post, onClick: () -> Unit, modifier: Modifier = Mod
                     contentDescription = post.author.nameShow.ifEmpty { post.author.name },
                 )
             }
+            if (!showFloor) return@Box
             // Outside the avatar's clip, so it can be wider than the avatar
             Box(
                 modifier = Modifier
@@ -545,6 +560,7 @@ private fun TimelineSubPosts(
                             subPost = subPost,
                             isLz = subPost.author.id == options.threadAuthorId,
                             onClick = { onEvent(ThreadEvent.OpenSubPosts(post, subPost.id)) },
+                            onAgree = { onEvent(ThreadEvent.AgreeSubPost(subPost)) },
                             menuItems = { subPostMenuItems(labels, context, post, subPost, options.hideReply, shortcuts, onEvent) },
                             foldLong = true,
                             photoViewData = { image -> replyPhotoViewData(context, post, image) },
@@ -835,6 +851,116 @@ fun SubPostBranch(
     }
 }
 
+/** Draws a floor's rule down the whole of this, a row lined up with floors that the rule passes. */
+fun Modifier.floorRule(rule: Color?): Modifier = if (rule == null) {
+    this
+} else {
+    drawBehind {
+        val x = (GutterStart + Gutter / 2).toPx()
+        drawLine(rule, Offset(x, 0f), Offset(x, size.height), strokeWidth = RuleWidth.toPx())
+    }
+}
+
+/**
+ * A reply on the replies' own page in the classic style: a floor one size smaller, the avatar in
+ * the floor's gutter, then who, what and when, one under another, and pictures in full.
+ */
+@Composable
+fun SubPostFloor(
+    subPost: SubPost,
+    isLz: Boolean,
+    onClick: (() -> Unit)?,
+    menuItems: () -> List<ContextMenuItem>,
+    onAgree: () -> Unit,
+    onOpenUser: () -> Unit,
+    modifier: Modifier = Modifier,
+    photoViewData: (PostContent.Image) -> PhotoViewData? = { null },
+) {
+    val context = LocalContext.current
+    val colors = ExtendedTheme.colors
+    val images = remember(subPost.content) { subPost.content.filterIsInstance<PostContent.Image>() }
+    val landed = LocalLandedFloor.current
+    val glow = colors.accent.copy(alpha = LandedAlpha)
+    // The avatar centred in the gutter, as a floor's is; the press shows evenly round the reply
+    val avatarInset = (Gutter - SubPostFloorAvatarSize) / 2
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = GutterStart + avatarInset, end = 16.dp, bottom = SubPostFloorGap)
+            .outset(ReplyPressPad)
+            .drawWithCache {
+                val outline = Corners.md.createOutline(size, layoutDirection, this)
+                onDrawBehind {
+                    if (landed != null && landed.postId == subPost.id) {
+                        drawOutline(outline, glow, alpha = landed.glow.value.coerceIn(0f, 1f))
+                    }
+                }
+            }
+            .longPressMenu(items = menuItems, onClick = onClick, indication = PressFeedback.overlay(Corners.md))
+            .padding(ReplyPressPad),
+    ) {
+        // Its top level with the top of the name's characters
+        Avatar(
+            data = StringUtil.getAvatarUrl(subPost.author.portrait),
+            size = SubPostFloorAvatarSize,
+            contentDescription = subPost.author.nameShow.ifEmpty { subPost.author.name },
+            modifier = Modifier.clip(CircleShape).clickable(onClick = onOpenUser),
+        )
+        Spacer(modifier = Modifier.width(avatarInset))
+        Column(modifier = Modifier.weight(1f)) {
+            ProvideTextStyle(TextStyles.nameCompact.copy(color = colors.text)) {
+                UserNameText(
+                    userName = StringUtil.getUsernameAnnotatedString(context, subPost.author.name, subPost.author.nameShow),
+                    userLevel = 0,
+                    isLz = isLz,
+                    modifier = Modifier
+                        .clickable(onClick = onOpenUser)
+                        .trimToCharacters(TextStyles.nameCompact.fontSize),
+                )
+            }
+            val text = rememberSubPostText(subPost, isLz = false, withName = false)
+            if (text.isNotBlank()) {
+                Spacer(modifier = Modifier.height(SubPostFloorNameToBody))
+                PbContentText(
+                    text = text,
+                    style = TextStyles.reply.copy(color = colors.text),
+                    emoticonSize = 0.9f,
+                    modifier = Modifier.trimToCharacters(TextStyles.reply.fontSize),
+                )
+            }
+            images.forEach { image ->
+                PostImage(
+                    image = image,
+                    photoViewData = photoViewData(image),
+                    size = Modifier
+                        .padding(top = 8.dp)
+                        .fillMaxWidth(ReplyImageWidthFraction)
+                        .wrapContentWidth(Alignment.Start)
+                        .heightIn(max = ReplyImageMaxHeight),
+                )
+            }
+            Row(modifier = Modifier.padding(top = ReplyToTime), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = listOfNotNull(
+                        relativeTime(subPost.time),
+                        shownIpLocation(subPost.author.ipLocation),
+                    ).joinToString(" · "),
+                    style = TextStyles.footnote,
+                    color = colors.textSecondary,
+                    modifier = Modifier.weight(1f).trimToCharacters(TextStyles.footnote.fontSize),
+                )
+                // The button pads its icon; shift it so the icon lines up with the text's right edge
+                PostAgreeBtn(
+                    hasAgreed = subPost.agree.agreed,
+                    agreeNum = subPost.agree.count,
+                    onClick = onAgree,
+                    modifier = Modifier.offset(x = 8.dp).overhanging(),
+                )
+            }
+        }
+    }
+}
+
 /**
  * A reply inside a post: the avatar, then who and what in one paragraph, then when. In a floor it
  * shows its likes, and with [foldLong] a long one shows its first lines and a link to the rest; on
@@ -850,7 +976,7 @@ fun SubPostLine(
     menuItems: () -> List<ContextMenuItem>,
     modifier: Modifier = Modifier,
     foldLong: Boolean = false,
-    onAgree: (() -> Unit)? = null,
+    onAgree: () -> Unit,
     trailing: (@Composable () -> Unit)? = null,
     photoViewData: (PostContent.Image) -> PhotoViewData? = { null },
     imageLinks: Boolean = false,
@@ -861,8 +987,27 @@ fun SubPostLine(
     val images = remember(subPost.content, imageLinks) {
         if (imageLinks) emptyList() else subPost.content.filterIsInstance<PostContent.Image>()
     }
-    Box(modifier = modifier.fillMaxWidth().longPressMenu(items = menuItems, onClick = onClick)) {
-        Column(modifier = Modifier.padding(bottom = ReplyGap)) {
+    // The space under it parts it from the next; the press shows evenly round the reply instead,
+    // and so does the light when it is the reply landed on
+    val landed = LocalLandedFloor.current
+    val glow = ExtendedTheme.colors.accent.copy(alpha = LandedAlpha)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(bottom = ReplyGap)
+            .outset(ReplyPressPad)
+            .drawWithCache {
+                val outline = Corners.md.createOutline(size, layoutDirection, this)
+                onDrawBehind {
+                    if (landed != null && landed.postId == subPost.id) {
+                        drawOutline(outline, glow, alpha = landed.glow.value.coerceIn(0f, 1f))
+                    }
+                }
+            }
+            .longPressMenu(items = menuItems, onClick = onClick, indication = PressFeedback.overlay(Corners.md))
+            .padding(ReplyPressPad),
+    ) {
+        Column {
             Row(verticalAlignment = Alignment.Top) {
                 val center = replyLineCenter()
                 Avatar(
@@ -912,28 +1057,13 @@ fun SubPostLine(
                     color = colors.textSecondary,
                     modifier = Modifier.weight(1f).trimToCharacters(TextStyles.footnote.fontSize),
                 )
-                if (onAgree != null) {
-                    // The button pads its icon; shift it so the icon lines up with the text's right edge
-                    PostAgreeBtn(
-                        hasAgreed = subPost.agree.agreed,
-                        agreeNum = subPost.agree.count,
-                        onClick = onAgree,
-                        modifier = Modifier.offset(x = 8.dp).overhanging(),
-                    )
-                } else if (subPost.agree.count > 0) {
-                    Icon(
-                        imageVector = Symbols.Favorite,
-                        contentDescription = stringResource(id = R.string.title_agree),
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = subPost.agree.count.getShortNumString(),
-                        style = TextStyles.footnote,
-                        color = colors.textSecondary,
-                    )
-                }
+                // The button pads its icon; shift it so the icon lines up with the text's right edge
+                PostAgreeBtn(
+                    hasAgreed = subPost.agree.agreed,
+                    agreeNum = subPost.agree.count,
+                    onClick = onAgree,
+                    modifier = Modifier.offset(x = 8.dp).overhanging(),
+                )
                 if (trailing != null) {
                     Spacer(modifier = Modifier.width(12.dp))
                     trailing()
@@ -1205,16 +1335,25 @@ private fun Modifier.overhanging(at: Dp? = null): Modifier = layout { measurable
 /** How far a link's press shows past its words, all round. */
 private val LinkPressPad = 8.dp
 
+/** How far a reply's press shows past it, all round: half the space between replies. */
+private val ReplyPressPad = 8.dp
+
+/**
+ * Lays this out [pad] larger all round than the room it takes, which stays as set: what follows
+ * draws and takes touches out there, as a press shown round something rather than at its edges.
+ */
+private fun Modifier.outset(pad: Dp): Modifier = layout { measurable, constraints ->
+    val px = pad.roundToPx()
+    val placeable = measurable.measure(constraints.offset(2 * px, 2 * px))
+    layout(placeable.width - 2 * px, placeable.height - 2 * px) { placeable.place(-px, -px) }
+}
+
 /**
  * Makes this a link that can be pressed anywhere within [LinkPressPad] of its words, and shows the
  * press there, while it takes only the room of its words: the space around it stays as set.
  */
 private fun Modifier.linkPress(onClick: () -> Unit): Modifier = this
-    .layout { measurable, constraints ->
-        val pad = LinkPressPad.roundToPx()
-        val placeable = measurable.measure(constraints.offset(2 * pad, 2 * pad))
-        layout(placeable.width - 2 * pad, placeable.height - 2 * pad) { placeable.place(-pad, -pad) }
-    }
+    .outset(LinkPressPad)
     .clickable(interactionSource = null, indication = PressFeedback.overlay(Corners.sm), onClick = onClick)
     .padding(LinkPressPad)
 

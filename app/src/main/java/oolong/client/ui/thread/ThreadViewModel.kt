@@ -15,6 +15,7 @@ import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableMap
 import kotlinx.collections.immutable.toImmutableSet
+import kotlinx.collections.immutable.toPersistentMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -60,6 +61,7 @@ import oolong.client.data.post.SentReplies
 import oolong.client.data.thread.FloorCursor
 import oolong.client.data.thread.Posts
 import oolong.client.data.thread.SubPostSortStore
+import oolong.client.data.thread.SubPosts
 import oolong.client.data.thread.ThreadActions
 import oolong.client.data.thread.ThreadCursor
 import oolong.client.data.thread.ThreadLoad
@@ -241,7 +243,13 @@ class ThreadViewModel @AssistedInject constructor(
     private val openingJobs = mutableMapOf<Long, Job>()
     private val floorReplyMemos = mutableMapOf<Long, BlockMemo<SubPost, Pair<SubPost, BlockVerdict?>>>()
 
-    private val floorReplies: Flow<ImmutableMap<Long, FloorReplies>> = combine(opened, blockRuleSource.rules, origin) { opened, rules, origin ->
+    // A reply liked here or on its own page shows liked in the floor too
+    private val openedLatest = opened.withLatestEntities(client) { floors ->
+        floors.mapValues { (_, floor) -> floor.copy(preview = floor.preview.map { SubPosts(it) }, fetched = floor.fetched.map { SubPosts(it) }) }
+            .toPersistentMap()
+    }
+
+    private val floorReplies: Flow<ImmutableMap<Long, FloorReplies>> = combine(openedLatest, blockRuleSource.rules, origin) { opened, rules, origin ->
         if (opened.isEmpty()) {
             floorReplyMemos.clear()
             return@combine persistentMapOf()
@@ -412,6 +420,12 @@ class ThreadViewModel @AssistedInject constructor(
             .onFailure { messages.showError(R.string.toast_agree_failed, it) }
     }
 
+    fun agreeSubPost(subPost: SubPost) = actions.launch("agree-${subPost.id}") {
+        val thread = meta.value.page?.thread ?: return@launch
+        runCatching { threads.agreeSubPost(thread.id, thread.forum.id, subPost.id, !subPost.agree.agreed) }
+            .onFailure { messages.showError(R.string.toast_agree_failed, it) }
+    }
+
     /** Stores the thread marked as read up to [post], by default the last one the user saw. */
     fun addStore(post: Post? = findPost(readUpTo.value)) = actions.launch("store") {
         val thread = meta.value.page?.thread ?: return@launch
@@ -441,12 +455,12 @@ class ThreadViewModel @AssistedInject constructor(
         return post.takeIf { thread.isStored && thread.storeMarkPostId != post.id && post.floor > 0 }
     }
 
-    /** Leaves the thread, moving the store mark to [post] on the way out. */
-    fun leaveUpdatingStoreMark(post: Post) {
+    /** Leaves the thread, moving the store mark to the post [postId] on the way out. */
+    fun leaveUpdatingStoreMark(postId: Long) {
         val threadId = meta.value.page?.thread?.id ?: return
         // The page closes right away, so the request must not be tied to it
         applicationScope.launch {
-            runCatching { repository.addStore(threadId, post.id) }
+            runCatching { repository.addStore(threadId, postId) }
                 .onSuccess { messages.show(R.string.message_update_collect_mark_success) }
                 .onFailure { messages.showError(R.string.message_update_collect_mark_failed, it) }
         }
