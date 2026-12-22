@@ -361,6 +361,7 @@ internal fun ThreadHeader(
             CapTextScale {
                 SortButton(
                     query = state.query,
+                    hasPick = state.hasPick,
                     onEvent = onEvent,
                     modifier = Modifier.padding(end = 8.dp),
                 )
@@ -381,11 +382,11 @@ internal fun ThreadHeader(
  * its track darker while the replies aren't oldest first.
  */
 @Composable
-private fun SortButton(query: ThreadQuery, onEvent: (ThreadEvent) -> Unit, modifier: Modifier = Modifier) {
+private fun SortButton(query: ThreadQuery, hasPick: Boolean, onEvent: (ThreadEvent) -> Unit, modifier: Modifier = Modifier) {
     val colors = ExtendedTheme.colors
     val turned = query.sort != ThreadSort.OldestFirst
     val track by animateColorAsState(if (turned) colors.text.copy(alpha = 0.12f) else colors.chip, Motion.snap(), label = "sortTrack")
-    val items = sortMenuItems(query, onEvent)
+    val items = sortMenuItems(query, hasPick, onEvent)
     Box(
         modifier = modifier
             .size(SortButtonSize)
@@ -401,12 +402,15 @@ private fun SortButton(query: ThreadQuery, onEvent: (ThreadEvent) -> Unit, modif
 
 private val SortButtonSize = 38.dp
 
-/** The orders the replies can take, the one they're in checked; a saved copy has no server's pick. */
+/**
+ * The orders the replies can take, the one they're in checked; a saved copy has no server's pick,
+ * nor do the threads that lack one.
+ */
 @Composable
-internal fun sortMenuItems(query: ThreadQuery, onEvent: (ThreadEvent) -> Unit): () -> List<ContextMenuItem> {
+internal fun sortMenuItems(query: ThreadQuery, hasPick: Boolean, onEvent: (ThreadEvent) -> Unit): () -> List<ContextMenuItem> {
     val names = ThreadSort.entries.associateWith { stringResource(it.title) }
     return {
-        val sorts = if (query.offline) MenuSorts - ThreadSort.Hottest else MenuSorts
+        val sorts = if (query.offline || !hasPick) MenuSorts - ThreadSort.Hottest else MenuSorts
         choiceMenuItems(sorts.map { it to names.getValue(it) }, query.sort) { onEvent(ThreadEvent.SetSort(it)) }
     }
 }
@@ -550,6 +554,7 @@ private fun rememberPhotoViewData(state: ThreadState): (Post, PostContent.Image)
 @Composable
 internal fun ThreadFilterSwitches(
     query: ThreadQuery,
+    hasPick: Boolean,
     onEvent: (ThreadEvent) -> Unit,
     shown: () -> Float,
 ) {
@@ -589,7 +594,7 @@ internal fun ThreadFilterSwitches(
                     .clip(CircleShape)
                     .background(sortPill)
                     // On the bar's glass, which answers the press
-                    .clickMenu(items = sortMenuItems(query, onEvent), enabled = visible, indication = null)
+                    .clickMenu(items = sortMenuItems(query, hasPick, onEvent), enabled = visible, indication = null)
                     .sortSemantics(query.sort),
                 contentAlignment = Alignment.Center,
             ) {

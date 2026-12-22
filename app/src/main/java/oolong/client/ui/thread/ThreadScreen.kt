@@ -130,6 +130,7 @@ fun ThreadScreen(
                         {
                             ThreadFilterSwitches(
                                 query = state.query,
+                                hasPick = state.hasPick,
                                 onEvent = handleEvent,
                                 shown = filterShown,
                             )
@@ -165,6 +166,7 @@ fun ThreadScreen(
                                 seeLz = state.query.seeLz,
                                 stored = thread.isStored,
                                 query = state.query,
+                                hasPick = state.hasPick,
                                 currentPage = state.currentPage,
                                 totalPage = state.totalPage,
                                 onEvent = onEvent,

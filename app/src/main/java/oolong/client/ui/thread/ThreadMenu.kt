@@ -59,6 +59,7 @@ internal fun ColumnScope.ThreadMenu(
     seeLz: Boolean,
     stored: Boolean,
     query: ThreadQuery,
+    hasPick: Boolean,
     currentPage: Int,
     totalPage: Int,
     offlineLabel: String,
@@ -118,7 +119,7 @@ internal fun ColumnScope.ThreadMenu(
                 checked = query.sort != ThreadSort.OldestFirst,
                 interactionSource = sortPress,
                 clickModifier = Modifier.clickMenu(
-                    items = sortMenuItems(query, onEvent),
+                    items = sortMenuItems(query, hasPick, onEvent),
                     indication = PressFeedback.overlay(TileShape),
                     interactionSource = sortPress,
                 ),

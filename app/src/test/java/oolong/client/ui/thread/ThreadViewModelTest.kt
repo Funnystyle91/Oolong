@@ -47,6 +47,7 @@ import oolong.core.network.protos.SimpleForum
 import oolong.core.network.protos.ThreadInfo
 import oolong.core.network.protos.pbFloor.PbFloorResponseData
 import oolong.core.network.protos.pbPage.PbPageResponseData
+import oolong.core.network.protos.pbPage.PbSortType
 import oolong.core.network.thread.ThreadRemoteDataSource
 import org.junit.Rule
 import java.io.IOException
@@ -620,6 +621,18 @@ class ThreadViewModelTest {
         viewModel.jumpToPage(3)
         runCurrent()
         coVerify(exactly = 1) { remote.page(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `a thread without the server's pick shows as oldest first`() = runTest {
+        respond(data(listOf(post(2))).copy(pb_sort_info = listOf(PbSortType(sort_type = 0), PbSortType(sort_type = 1))))
+        val viewModel = createViewModel(sortType = ThreadSort.Hottest.value)
+        runCurrent()
+
+        val state = viewModel.state.value
+        assertEquals(ThreadSort.OldestFirst, state.query.sort)
+        assertFalse(state.hasPick)
+        assertTrue(state.query.canJump)
     }
 
     @Test

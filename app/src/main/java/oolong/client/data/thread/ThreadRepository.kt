@@ -26,6 +26,7 @@ import oolong.core.network.protos.pbFloor.PbFloorResponseData
 import oolong.core.network.protos.pbPage.PbPageResponseData
 import oolong.core.network.thread.ThreadRemoteDataSource
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.time.Duration.Companion.minutes
@@ -48,6 +49,10 @@ enum class ThreadSort(val value: Int, val newReplies: NewReplies, val byPage: Bo
     /** The server's pick of replies, which pages by number but can't be jumped in. */
     Hottest(2, NewReplies.Nowhere, byPage = false),
 }
+
+/** This order for a thread, or oldest first for the server's pick where the thread [hasPick] not. */
+fun ThreadSort.orWithoutPick(hasPick: Boolean): ThreadSort =
+    if (this == ThreadSort.Hottest && !hasPick) ThreadSort.OldestFirst else this
 
 /** Where replies written after a thread's list loaded come in. */
 enum class NewReplies {
@@ -129,6 +134,8 @@ data class ThreadPage(
     val viewer: Viewer,
     /** The tbs to send with actions on this thread, or null to send the account's. */
     val tbs: String?,
+    /** Whether the server has a pick of this thread's replies; without one, asking for it gives them oldest first. */
+    val hasPick: Boolean = true,
 )
 
 /** Where a page of the replies inside a post starts. */
@@ -196,6 +203,15 @@ class ThreadRepository @Inject constructor(
     private val subPostSort: SubPostSortStore? = null,
     private val offline: OfflineThreads? = null,
 ) {
+    /** The threads the server was found to have no pick of replies for. */
+    private val withoutPick = ConcurrentHashMap.newKeySet<Long>()
+
+    /**
+     * The order [query] is read in: oldest first in place of a pick the server doesn't have, whose
+     * pages past the first would come empty.
+     */
+    private fun orderOf(query: ThreadQuery): ThreadSort = query.sort.orWithoutPick(query.threadId !in withoutPick)
+
     /**
      * The posts of threads as the thread page shows them, kept a little: a thread peeked at and
      * then opened, or opened again soon, shows what was loaded of it at once.
@@ -218,7 +234,7 @@ class ThreadRepository @Inject constructor(
 
     suspend fun page(query: ThreadQuery, cursor: ThreadCursor): ThreadPage {
         val data = fetch(query, cursor)
-        return withContext(io) { data.toThreadPage(query.sort, emoticons) }
+        return withContext(io) { data.toThreadPage(orderOf(query), emoticons) }
     }
 
     /** A page for the list of [query]; see [ThreadLoad] for when it has no [ThreadLoad.page]. */
@@ -227,7 +243,7 @@ class ThreadRepository @Inject constructor(
         if (cursor is ThreadCursor.After && data.thread == null && data.post_list.isEmpty()) {
             return ThreadLoad(page = null, posts = Page(emptyList()))
         }
-        val page = withContext(io) { data.toThreadPage(query.sort, emoticons) }
+        val page = withContext(io) { data.toThreadPage(orderOf(query), emoticons) }
         return ThreadLoad(page, page.posts)
     }
 
@@ -246,10 +262,12 @@ class ThreadRepository @Inject constructor(
     }
 
     private suspend fun fetchRemote(query: ThreadQuery, cursor: ThreadCursor): PbPageResponseData = withContext(io) {
+        val sort = orderOf(query)
         remote.page(
             threadId = query.threadId,
             page = when (cursor) {
-                is ThreadCursor.Number -> cursor.page
+                // Left to the server, the first page would come oldest first in place of its pick
+                is ThreadCursor.Number -> if (sort == ThreadSort.Hottest) cursor.page.coerceAtLeast(1) else cursor.page
                 is ThreadCursor.Before -> cursor.page
                 is ThreadCursor.Anchor, is ThreadCursor.After -> 0
             },
@@ -259,7 +277,7 @@ class ThreadRepository @Inject constructor(
                 is ThreadCursor.Before -> cursor.postId
                 is ThreadCursor.After -> cursor.postId
             },
-            sortType = query.sort.value,
+            sortType = sort.value,
             seeLz = query.seeLz,
             back = cursor is ThreadCursor.Before,
             lastPostId = (cursor as? ThreadCursor.After)?.postId ?: 0,
@@ -267,7 +285,9 @@ class ThreadRepository @Inject constructor(
             stType = if (query.fromStore) "store_thread" else "",
             mark = if (query.fromStore) 1 else 0,
             subPostsByTime = subPostSort?.sort == SubPostSort.Earliest,
-        )
+        ).also { data ->
+            if (data.thread != null) if (data.hasPick) withoutPick -= query.threadId else withoutPick += query.threadId
+        }
     }
 
     /** A page of the replies inside post [postId] of thread [threadId]. */
@@ -318,6 +338,10 @@ class ThreadRepository @Inject constructor(
         }.also { changed(thread.id) }
 }
 
+/** Whether the orders the server tells it has for the thread's replies include its pick. */
+private val PbPageResponseData.hasPick: Boolean
+    get() = pb_sort_info.isEmpty() || pb_sort_info.any { it.sort_type == ThreadSort.Hottest.value }
+
 internal fun PbPageResponseData.toThreadPage(sort: ThreadSort, emoticons: EmoticonRegistry): ThreadPage {
     val thread = thread ?: throw TiebaUnknownException
     val threadAuthor = thread.author ?: throw TiebaUnknownException
@@ -332,8 +356,8 @@ internal fun PbPageResponseData.toThreadPage(sort: ThreadSort, emoticons: Emotic
                 content = post.content.withPlayableVideo(thread.videoInfo),
             )
         }
-    // Floor 0 holds adverts dressed as replies, except in the server's pick, whose replies past
-    // its first page all come without their floors
+    // Floor 0 holds adverts dressed as replies, except in the server's pick, whose replies
+    // all come without their floors
     val posts = post_list.filter { it.floor > 1 || (sort == ThreadSort.Hottest && it.floor == 0) }.map(mapper::post)
     // A page of only adverts is not the end of the thread
     val hasReplies = post_list.any { it.floor != 1 }
@@ -383,6 +407,7 @@ internal fun PbPageResponseData.toThreadPage(sort: ThreadSort, emoticons: Emotic
         lastPage = page.total_page,
         viewer = Viewer(user?.takeIf { it.is_login == 1 }?.toUser()),
         tbs = anti.tbs.ifEmpty { null },
+        hasPick = hasPick,
     )
 }
 

@@ -75,6 +75,7 @@ import oolong.client.data.thread.ThreadRepository
 import oolong.client.data.thread.ThreadSort
 import oolong.client.data.thread.ThreadSortDefault
 import oolong.client.data.thread.Threads
+import oolong.client.data.thread.orWithoutPick
 import oolong.client.model.Post
 import oolong.client.model.PostContent
 import oolong.client.model.SubPost
@@ -112,6 +113,8 @@ data class FloorReplies(
 @Immutable
 data class ThreadState(
     val query: ThreadQuery,
+    /** Whether the server's pick is among the orders the replies can take. */
+    val hasPick: Boolean = true,
     /** Shown until the thread loads. */
     val preview: ThreadSummary? = null,
     val thread: ThreadDetail? = null,
@@ -163,6 +166,10 @@ class ThreadViewModel @AssistedInject constructor(
         val page: ThreadPage? = null,
         val maxPage: Int = 0,
     )
+
+    /** The order the replies are in: the one asked for, unless the server has no pick for this thread. */
+    private val sort: ThreadSort get() = query.value.sort.orWithoutPick(hasPick)
+    private val hasPick: Boolean get() = meta.value.page?.hasPick ?: true
 
     /** The thread as the list it was opened from showed it, if it was. */
     private val preview = client.get(Threads, args.threadId)
@@ -289,15 +296,18 @@ class ThreadViewModel @AssistedInject constructor(
 
     val state: StateFlow<ThreadState> = combine(query, latestMeta, items, floorReplies) { query, meta, items, floorReplies ->
         val page = meta.page
+        val hasPick = page?.hasPick ?: true
+        val sort = query.sort.orWithoutPick(hasPick)
         ThreadState(
-            query = query,
+            query = query.copy(sort = sort),
+            hasPick = hasPick,
             preview = preview.takeIf { page == null },
             thread = page?.thread,
             firstPost = page?.firstPost,
             posts = items,
             viewer = page?.viewer ?: Viewer(null),
             // In other orders, the replies loaded don't go by the pages oldest first, so which page shows is unknown
-            currentPage = if (query.sort == ThreadSort.OldestFirst) meta.maxPage else 0,
+            currentPage = if (sort == ThreadSort.OldestFirst) meta.maxPage else 0,
             totalPage = page?.totalPage ?: 0,
             floorReplies = floorReplies,
         )
@@ -311,7 +321,7 @@ class ThreadViewModel @AssistedInject constructor(
         combine(meta.map { it.page?.thread }.filterNotNull(), readUpTo) { thread, postId -> thread to postId }
             .debounce(HISTORY_DELAY)
             // A reply the server picked without its floor marks no place to go on reading from
-            .onEach { (thread, postId) -> history.save(thread, query.value.seeLz, findPost(postId)?.takeIf { it.floor > 0 }, query.value.sort == ThreadSort.OldestFirst, meta.value.page?.firstPost) }
+            .onEach { (thread, postId) -> history.save(thread, query.value.seeLz, findPost(postId)?.takeIf { it.floor > 0 }, sort == ThreadSort.OldestFirst, meta.value.page?.firstPost) }
             .launchIn(viewModelScope)
         offerPlace()
         // The replies under each post come in the new order, and those opened go back to them
@@ -329,10 +339,10 @@ class ThreadViewModel @AssistedInject constructor(
      */
     private fun offerPlace() {
         if (args.postId != 0L || args.scrollToReply || args.offline || args.replyDraft != null || args.from == ThreadPageFrom.FROM_STORE) return
-        if (query.value.sort != ThreadSort.OldestFirst) return
         viewModelScope.launch {
             val place = history.place(args.threadId) ?: return@launch
             meta.first { it.page != null }
+            if (sort != ThreadSort.OldestFirst) return@launch
             effects.send(ThreadEffect.OfferPlace(place))
         }
     }
@@ -356,13 +366,13 @@ class ThreadViewModel @AssistedInject constructor(
     /** Pulling up past the end: looks for replies newer than the last one loaded. */
     fun loadLatest() {
         val last = posts.state.value.items.lastOrNull() ?: return
-        if (query.value.sort.newReplies != NewReplies.AtEnd) return
+        if (sort.newReplies != NewReplies.AtEnd) return
         posts.loadMore(from = ThreadCursor.After(last.id))
     }
 
     /** The page before the first one loaded, or the newer posts when newest first. */
     fun loadPrevious() {
-        if (query.value.sort.newReplies == NewReplies.AtTop) {
+        if (sort.newReplies == NewReplies.AtTop) {
             val newest = posts.state.value.items.firstOrNull() ?: return refresh()
             val meta = meta.value
             posts.loadPrevious(
@@ -379,7 +389,7 @@ class ThreadViewModel @AssistedInject constructor(
      * pages run the other way.
      */
     fun jumpToPage(page: Int) {
-        if (!query.value.canJump) return
+        if (!query.value.copy(sort = sort).canJump) return
         refreshFrom(ThreadCursor.Number(page), scrollToFirstReply = true)
     }
 
@@ -420,7 +430,7 @@ class ThreadViewModel @AssistedInject constructor(
     }
 
     fun setSort(sort: ThreadSort) {
-        if (query.value.sort == sort) return
+        if (this.sort == sort) return
         query.update { it.copy(sort = sort) }
         show(ThreadCursor.first())
     }
@@ -566,7 +576,7 @@ class ThreadViewModel @AssistedInject constructor(
     private fun onReplySent(newPostId: Long, inPost: Long? = null) {
         repository.changed(args.threadId)
         if (inPost != null) return reloadPost(inPost)
-        when (query.value.sort.newReplies) {
+        when (sort.newReplies) {
             NewReplies.AtTop -> loadPrevious()
 
             // With more to read before it, it comes in its turn
@@ -582,7 +592,7 @@ class ThreadViewModel @AssistedInject constructor(
      * nor among the author's floors alone unless the user is the author.
      */
     fun showsOwnReplies(): Boolean {
-        if (query.value.sort.newReplies == NewReplies.Nowhere) return false
+        if (sort.newReplies == NewReplies.Nowhere) return false
         val page = meta.value.page ?: return false
         return !query.value.seeLz || page.viewer.user?.id == page.thread.author.id
     }
