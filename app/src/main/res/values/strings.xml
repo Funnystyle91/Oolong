@@ -261,6 +261,10 @@
     <string name="sub_post_sort_hot">热门</string>
     <string name="sub_post_sort_earliest">最早</string>
     <string name="title_hide_ip_location">隐藏 IP 属地</string>
+    <string name="title_mark_read_threads">标记看过的帖子</string>
+    <plurals name="new_replies">
+        <item quantity="other">新增 %s 条</item>
+    </plurals>
     <string name="title_dialog_clip_board_tieba_url">打开剪贴板中的链接？</string>
     <string name="subtitle_quick_preview_thread">来自%1$s吧，共 %2$s 条回复</string>
     <string name="subtitle_link">网页链接</string>

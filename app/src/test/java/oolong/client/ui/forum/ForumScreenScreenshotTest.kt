@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.Shader
 import androidx.compose.material.LocalContentColor
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
@@ -23,10 +24,12 @@ import coil3.request.SuccessResult
 import com.github.takahirom.roborazzi.captureRoboImage
 import oolong.client.data.settings.Appearance
 import oolong.client.data.settings.ThemeSettings
+import oolong.client.model.ForumTab
 import oolong.client.testing.LegacyAppRule
 import oolong.client.testing.ScreenshotFrame
 import oolong.client.testing.captureScreenshot
 import oolong.client.testing.captureScreenshotPaused
+import oolong.client.ui.components.LocalReadThreads
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.ThemeUtil
 import org.junit.Rule
@@ -50,6 +53,20 @@ class ForumScreenScreenshotTest {
     @Test
     fun loaded() {
         captureScreenshot { ForumScreen(state = ForumPreviewData.loaded, onEvent = {}) }
+    }
+
+    /** A thread read before, one read before with replies since, and a pinned one. */
+    @Test
+    fun readBefore() {
+        val items = ForumPreviewData.loaded.list(ForumTab.Latest).items
+        val (pinned, listed) = items.partition { it.pinned }
+        val read = mutableStateOf(
+            (pinned.take(1) + listed.take(1)).associate { it.thread.id to it.thread.replyCount } +
+                (listed[1].thread.id to listed[1].thread.replyCount - 2),
+        )
+        captureScreenshot {
+            CompositionLocalProvider(LocalReadThreads provides read) { ForumScreen(state = ForumPreviewData.loaded, onEvent = {}) }
+        }
     }
 
     @Test

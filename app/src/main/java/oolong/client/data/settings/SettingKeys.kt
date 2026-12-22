@@ -158,6 +158,9 @@ object SettingKeys {
     /** The name of a [oolong.client.ui.designsystem.ChromeStyle]. */
     val ChromeStyle = Setting.string("chromeStyle", "Floating")
 
+    /** Whether lists mark the threads read before; see [oolong.client.data.history.ReadThreads]. */
+    val MarkReadThreads = Setting.boolean("markReadThreads", true)
+
     /** Whether visits and searches are kept, unless browsing incognito; see [oolong.client.data.history.Incognito]. */
     val KeepHistory = Setting.boolean("keepHistory", true)
 

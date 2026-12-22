@@ -76,6 +76,7 @@ class ThreadViewModelTest {
     private val postRemote = mockk<PostRemoteDataSource>(relaxed = true)
     private val blockRules = MutableStateFlow(BlockRules { null })
     private val saved = mutableListOf<Pair<ThreadDetail, Post?>>()
+    private var savedReplies = 0
     private val shown = mutableListOf<Int>()
     private var place: ReadPlace? = null
 
@@ -124,8 +125,9 @@ class ThreadViewModelTest {
                 override val rules = blockRules
             },
             history = object : ThreadHistory {
-                override fun save(thread: ThreadDetail, seeLz: Boolean, readUpTo: Post?, inOrder: Boolean, firstPost: Post?) {
+                override fun save(thread: ThreadDetail, seeLz: Boolean, readUpTo: Post?, inOrder: Boolean, firstPost: Post?, replies: Int) {
                     saved += thread to readUpTo
+                    savedReplies = replies
                 }
 
                 override suspend fun place(threadId: Long) = place
@@ -658,6 +660,22 @@ class ThreadViewModelTest {
         runCurrent()
         assertNull(viewModel.state.value.preview)
         assertEquals("标题", viewModel.state.value.thread?.title)
+    }
+
+    @Test
+    fun `history knows of the most replies told of, and the user's own`() = runTest {
+        val page = data(listOf(post(2), post(3)))
+        respond(page.copy(thread = page.thread!!.copy(replyNum = 27)))
+        val viewModel = createViewModel(threadInfo = ThreadInfo(threadId = 9_000, title = "标题", author = lz, replyNum = 27))
+        viewModel.onReadUpTo(3)
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(27, savedReplies)
+
+        sentReplies.add(SentReply(threadId = 9_000L, inPost = null, postId = 400))
+        advanceTimeBy(2_000)
+        runCurrent()
+        assertEquals(28, savedReplies)
     }
 
     @Test

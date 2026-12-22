@@ -259,6 +259,7 @@ private fun LazyListScope.feedItems(
                     FeedCard(
                         thread = item,
                         showReplyTime = true,
+                        markRead = true,
                         onClick = events.onOpen,
                         onClickReply = events.onOpenReplies,
                         onAgree = events.onAgree,

@@ -7,10 +7,12 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import oolong.client.data.thread.toThreadSummary
 import oolong.client.database.AppDatabase
+import oolong.client.database.ReadThread
 import oolong.client.model.Agree
 import oolong.client.model.Post
 import oolong.client.model.ThreadDetail
@@ -44,8 +46,8 @@ class ThreadHistoryTest {
         database.close()
     }
 
-    private suspend fun read(floor: Int, inOrder: Boolean = true, seeLz: Boolean = false) {
-        history.save(THREAD, seeLz, post(floor), inOrder, firstPost = null)
+    private suspend fun read(floor: Int, inOrder: Boolean = true, seeLz: Boolean = false, replies: Int = 0) {
+        history.save(THREAD, seeLz, post(floor), inOrder, firstPost = null, replies = replies)
         scope.coroutineContext.job.children.forEach { it.join() }
     }
 
@@ -81,6 +83,15 @@ class ThreadHistoryTest {
         Incognito.set(false)
         owner.value = "2"
         assertNull(history.place(THREAD.id))
+    }
+
+    @Test
+    fun `a thread read again keeps the most replies known of it`() = runBlocking {
+        read(3, replies = 20)
+        read(3, replies = 25)
+        read(3, replies = 24)
+        assertEquals(listOf(ReadThread(THREAD.id, 25)), database.historyDao().readThreads("1").first())
+        assertEquals(emptyList(), database.historyDao().readThreads("2").first())
     }
 
     private fun post(floor: Int) = Post(

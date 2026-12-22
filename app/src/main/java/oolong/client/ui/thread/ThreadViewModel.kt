@@ -180,6 +180,12 @@ class ThreadViewModel @AssistedInject constructor(
     private val actions = Actions(viewModelScope)
     private val readUpTo = MutableStateFlow<Long?>(null)
 
+    /**
+     * How many replies the user knows the thread to have: the most any copy of it told, as those
+     * differ by one for some threads, and the user's own since.
+     */
+    private val knownReplies = MutableStateFlow(preview?.replyCount ?: -1)
+
     /** Where the list was last loaded from as a whole, so that retrying loads the same place. */
     private var refreshKey: ThreadCursor = ThreadCursor.first(args.postId)
     private var scrollAfterRefresh = args.scrollToReply && args.postId == 0L
@@ -211,6 +217,9 @@ class ThreadViewModel @AssistedInject constructor(
         // Asking for newer posts and finding none brings nothing to take, unless the list was kept
         // from before with that as its latest load: then the thread is still to be taken
         val page = latest.response.page ?: refreshed?.takeIf { meta.value.page == null } ?: return
+        // With no list's copy to go by, one more, which some threads' lists tell
+        val replies = page.thread.replyCount + if (preview == null) 1 else 0
+        knownReplies.update { maxOf(it, replies) }
         meta.update { meta ->
             meta.copy(
                 page = page.copy(firstPost = page.firstPost ?: refreshed?.firstPost ?: meta.page?.firstPost),
@@ -318,10 +327,10 @@ class ThreadViewModel @AssistedInject constructor(
         // Back from the reader, the page follows to where the reading stopped
         readerPositions.left(args.threadId).onEach(::showPost).launchIn(viewModelScope)
         sentReplies.to(args.threadId).onEach { onReplySent(it.postId, inPost = it.inPost) }.launchIn(viewModelScope)
-        combine(meta.map { it.page?.thread }.filterNotNull(), readUpTo) { thread, postId -> thread to postId }
+        combine(meta.map { it.page?.thread }.filterNotNull(), readUpTo, knownReplies, ::Triple)
             .debounce(HISTORY_DELAY)
             // A reply the server picked without its floor marks no place to go on reading from
-            .onEach { (thread, postId) -> history.save(thread, query.value.seeLz, findPost(postId)?.takeIf { it.floor > 0 }, sort == ThreadSort.OldestFirst, meta.value.page?.firstPost) }
+            .onEach { (thread, postId, replies) -> history.save(thread, query.value.seeLz, findPost(postId)?.takeIf { it.floor > 0 }, sort == ThreadSort.OldestFirst, meta.value.page?.firstPost, replies) }
             .launchIn(viewModelScope)
         offerPlace()
         // The replies under each post come in the new order, and those opened go back to them
@@ -575,6 +584,7 @@ class ThreadViewModel @AssistedInject constructor(
      */
     private fun onReplySent(newPostId: Long, inPost: Long? = null) {
         repository.changed(args.threadId)
+        knownReplies.update { if (it < 0) it else it + 1 }
         if (inPost != null) return reloadPost(inPost)
         when (sort.newReplies) {
             NewReplies.AtTop -> loadPrevious()

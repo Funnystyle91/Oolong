@@ -13,6 +13,7 @@ import oolong.client.navigation.ProvideNavigator
 import oolong.client.ui.main.MainTabs
 import oolong.client.ui.settings.components.SettingsScreen
 import oolong.client.ui.settings.components.settingsPage
+import oolong.client.ui.settings.components.stored
 
 /** Browsing: the home page, forums, threads and pictures. */
 val HabitSettings = settingsPage(R.string.title_settings_read_habit, HabitSettingsKey) {
@@ -50,6 +51,7 @@ val HabitSettings = settingsPage(R.string.title_settings_read_habit, HabitSettin
             ThreadSort.OldestFirst.value.toString() to R.string.sort_oldest_first,
             ThreadSort.NewestFirst.value.toString() to R.string.sort_newest_first,
         )
+        switch(SettingKeys.MarkReadThreads, R.string.title_mark_read_threads, enabled = { stored(SettingKeys.KeepHistory) })
         switch(SettingKeys.HideIpLocation, R.string.title_hide_ip_location)
     }
     group(R.string.settings_group_collected) {

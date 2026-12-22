@@ -21,10 +21,10 @@ data class ReadPlace(val postId: Long, val floor: Int, val seeLz: Boolean)
 fun interface ThreadHistory {
     /**
      * Remembers a visit to [thread], read up to [readUpTo], [inOrder] if oldest first; [firstPost]
-     * gives it a picture if it has one. A visit that goes no further than the first floors leaves
+     * gives it a picture if it has one, and [replies] is how many replies the user knows of. A visit that goes no further than the first floors leaves
      * the place of one that did.
      */
-    fun save(thread: ThreadDetail, seeLz: Boolean, readUpTo: Post?, inOrder: Boolean, firstPost: Post?)
+    fun save(thread: ThreadDetail, seeLz: Boolean, readUpTo: Post?, inOrder: Boolean, firstPost: Post?, replies: Int)
 
     /** Where reading thread [threadId] in order last stopped, if past the first floors and history is kept now. */
     suspend fun place(threadId: Long): ReadPlace? = null
@@ -35,7 +35,7 @@ class DatabaseThreadHistory @Inject constructor(
     private val owner: HistoryOwner,
     @ApplicationScope private val scope: CoroutineScope,
 ) : ThreadHistory {
-    override fun save(thread: ThreadDetail, seeLz: Boolean, readUpTo: Post?, inOrder: Boolean, firstPost: Post?) {
+    override fun save(thread: ThreadDetail, seeLz: Boolean, readUpTo: Post?, inOrder: Boolean, firstPost: Post?, replies: Int) {
         if (!Incognito.recording) return
         val uid = owner.uid.value
         val now = System.currentTimeMillis()
@@ -60,6 +60,7 @@ class DatabaseThreadHistory @Inject constructor(
                 ),
                 avatar = StringUtil.getAvatarUrl(thread.author.portrait),
                 username = thread.author.nameShow,
+                replies = replies,
             )
             dao.visit(entry, now)
         }

@@ -56,6 +56,7 @@ import oolong.client.ui.components.BlockableContent
 import oolong.client.ui.components.FeedCard
 import oolong.client.ui.components.LoadMoreEffect
 import oolong.client.ui.components.loadMoreFooter
+import oolong.client.ui.components.rememberReadMark
 import oolong.client.ui.designsystem.MyLazyColumn
 import oolong.client.ui.designsystem.Reveal
 import oolong.client.ui.designsystem.VerticalDivider
@@ -150,6 +151,7 @@ internal fun ForumThreadList(
                         Item(tops.first()) { thread ->
                             TopThreadItem(
                                 title = thread.topTitle,
+                                read = rememberReadMark(thread.id) != null,
                                 onClick = { onEvent(ForumEvent.OpenThread(thread)) },
                                 modifier = Modifier.fillMaxWidth(),
                                 toggle = if (foldable) {
@@ -164,6 +166,7 @@ internal fun ForumThreadList(
                                         Item(item) { thread ->
                                             TopThreadItem(
                                                 title = thread.topTitle,
+                                                read = rememberReadMark(thread.id) != null,
                                                 onClick = { onEvent(ForumEvent.OpenThread(thread)) },
                                                 modifier = Modifier.fillMaxWidth(),
                                             )
@@ -205,6 +208,7 @@ internal fun ForumThreadList(
                             onClickUser = onOpenUser,
                             showForum = false,
                             showReplyTime = showReplyTime,
+                            markRead = true,
                             onLongPress = onLongPress,
                         )
                     }
@@ -277,6 +281,7 @@ private val ThreadSummary.topTitle: String get() = title.takeUnless { it.isBlank
 @Composable
 private fun TopThreadItem(
     title: String,
+    read: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     toggle: (@Composable () -> Unit)? = null,
@@ -292,6 +297,7 @@ private fun TopThreadItem(
         Text(
             text = title,
             style = MaterialTheme.typography.subtitle2,
+            color = if (read) ExtendedTheme.colors.textSecondary else Color.Unspecified,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
