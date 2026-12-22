@@ -86,7 +86,8 @@ class ThreadRepositoryTest {
         assertEquals("标题", page.thread.title)
         assertEquals("楼主", page.thread.author.displayName)
         assertEquals(52, page.thread.forum.id)
-        assertEquals(70, page.thread.replyCount)
+        // Its first floor is not a reply
+        assertEquals(69, page.thread.replyCount)
         assertNull(page.thread.storeMarkPostId)
         assertEquals(1, page.firstPost?.floor)
         assertEquals(listOf(2L, 3L), page.posts.items.map { it.id })

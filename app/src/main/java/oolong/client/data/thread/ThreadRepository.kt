@@ -376,6 +376,8 @@ internal fun PbPageResponseData.toThreadPage(sort: ThreadSort, emoticons: Emotic
                     agree = thread.agree.toAgree(),
                     firstPostId = thread.firstPostId.takeIf { it != 0L } ?: firstPost?.id ?: 0L,
                     firstPost = firstPost?.content ?: summary.firstPost,
+                    // The page counts the first floor too, which lists don't
+                    replyCount = (thread.replyNum - 1).coerceAtLeast(0),
                     // The page doesn't say whether the thread is pinned, only its forum's list does
                     isTop = null,
                 )

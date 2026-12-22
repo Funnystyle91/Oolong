@@ -351,7 +351,7 @@ internal fun ThreadHeader(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = stringResource(R.string.title_thread_header, "${(state.thread?.replyCount ?: 1) - 1}"),
+                text = stringResource(R.string.title_thread_header, "${state.thread?.replyCount ?: 0}"),
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 color = ExtendedTheme.colors.text,
