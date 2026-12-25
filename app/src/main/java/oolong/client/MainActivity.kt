@@ -63,10 +63,12 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toDrawable
+import androidx.core.net.toUri
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.flowWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.window.layout.FoldingFeature
@@ -98,6 +100,7 @@ import oolong.client.background.notify.NotifyJobService
 import oolong.client.background.sign.AutoSign
 import oolong.client.data.account.AccountRepository
 import oolong.client.data.error.userMessage
+import oolong.client.data.history.ReadThreads
 import oolong.client.data.identity.ClientUtils
 import oolong.client.data.legacy.LegacyImport
 import oolong.client.data.link.ClipBoardForumLink
@@ -132,6 +135,7 @@ import oolong.client.ui.components.CopySheetHost
 import oolong.client.ui.components.CopySheets
 import oolong.client.ui.components.LocalCopySheets
 import oolong.client.ui.components.LocalNow
+import oolong.client.ui.components.LocalReadThreads
 import oolong.client.ui.components.rememberMinuteClock
 import oolong.client.ui.designsystem.AlertDialog
 import oolong.client.ui.designsystem.AppDialogHost
@@ -194,6 +198,9 @@ open class MainActivity : AppCompatActivity() {
 
     @Inject
     lateinit var blockShortcuts: BlockShortcuts
+
+    @Inject
+    lateinit var readThreads: ReadThreads
 
     private val handler = Handler(Looper.getMainLooper())
     private val newMessageReceiver: BroadcastReceiver = NewMessageReceiver()
@@ -488,7 +495,7 @@ open class MainActivity : AppCompatActivity() {
     private fun openClipBoardLink(link: ClipBoardLink) {
         when (link) {
             is ClipBoardThreadLink -> {
-                link.threadId.toLongOrNull()?.let { navigate(ThreadKey(it)) }
+                (link.url.toUri().toTiebaKey() ?: link.threadId.toLongOrNull()?.let { ThreadKey(it) })?.let { navigate(it) }
             }
 
             is ClipBoardForumLink -> {
@@ -728,6 +735,7 @@ open class MainActivity : AppCompatActivity() {
                     LocalNow provides now,
                     LocalNavigator provides navigator,
                     LocalBlockShortcuts provides blockShortcuts,
+                    LocalReadThreads provides readThreads.replies.collectAsStateWithLifecycle(),
                     LocalCopySheets provides copySheets,
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {

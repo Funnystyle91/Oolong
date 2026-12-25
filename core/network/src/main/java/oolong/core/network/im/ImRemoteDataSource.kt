@@ -9,7 +9,10 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import oolong.core.network.CommonParams
 import oolong.core.network.TiebaProfile
@@ -33,6 +36,7 @@ import oolong.core.network.protos.im.UpdateClientInfoRequestData
 import oolong.core.network.protos.im.UpdateClientInfoResponse
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 /** A group of messages on the server: the private messages, or other kinds. */
 data class ImGroup(val id: Long, val type: Int, val lastMessageId: Long) {
@@ -81,17 +85,26 @@ data class ImMessage(
     /** The picture a [Picture] message carries, or null when it carries none that can be read. */
     fun picture(): ImPicture? = if (type == Picture) ImPicture.parse(content) else null
 
+    /** What the server tells in place of words, or null when [content] isn't that. */
+    fun event(): ImEvent? = ImEvent.parse(content)
+
     companion object {
         const val Text = 1
 
         /** A picture, as JSON: see [ImPicture]. */
         const val Picture = 2
 
+        /** A voice, as JSON: see [ImVoice]. */
+        const val Voice = 3
+
         /** A forum's broadcast, as JSON cards. */
         const val Broadcast = 7
 
         /** Counters of the user's notifications, as JSON. */
         const val Counters = 10
+
+        /** A note from the server on why a message didn't go through, as JSON: see [ImEvent]. */
+        const val Notice = 11
 
         /** That the other side read up to here. */
         const val ReadReceipt = 22
@@ -101,14 +114,46 @@ data class ImMessage(
     }
 }
 
+/** A voice sent in a private message, by the name it is fetched by and its length in milliseconds, 0 when unknown. */
+data class ImVoice(val md5: String, val duration: Int) {
+    companion object {
+        /** Reads what a voice message holds; null when it names no voice. */
+        fun parse(content: String): ImVoice? {
+            val item = jsonItem(content) ?: return null
+            val md5 = (item["voice_md5"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            if (md5.isEmpty()) return null
+            // Told in whole seconds
+            val seconds = (item["during_time"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0
+            return ImVoice(md5, seconds * 1000)
+        }
+    }
+}
+
+/** Something the server tells: [text] is what the user is to read of it, empty when it is meant for the app alone. */
+data class ImEvent(val text: String, val senderId: Long, val receiverId: Long) {
+    companion object {
+        /** Reads `{"eventId":…,"userMsg":"…","eventParam":{"fromUid":…,"toUid":…}}`; null for anything else. */
+        fun parse(content: String): ImEvent? {
+            val item = jsonItem(content)?.takeIf { "eventId" in it } ?: return null
+            val param = item["eventParam"] as? JsonObject
+            fun uid(name: String) = (param?.get(name) as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0L
+            return ImEvent((item["userMsg"] as? JsonPrimitive)?.contentOrNull.orEmpty(), uid("fromUid"), uid("toUid"))
+        }
+    }
+}
+
+/** The JSON object in [content], or the first in an array there; null when there is none. */
+private fun jsonItem(content: String): JsonObject? =
+    runCatching { Json.parseToJsonElement(content) }.getOrNull()?.let { element ->
+        (element as? JsonArray)?.firstOrNull() ?: element
+    } as? JsonObject
+
 /** A picture sent in a private message: [large] up to 900 px on its longer side, [small] smaller. */
 data class ImPicture(val large: String, val small: String, val width: Int, val height: Int) {
     companion object {
         /** Reads the JSON array a picture message holds; null when it holds no picture address. */
         fun parse(content: String): ImPicture? {
-            val item = runCatching { Json.parseToJsonElement(content) }.getOrNull()?.let { element ->
-                (element as? JsonArray)?.firstOrNull() ?: element
-            } as? JsonObject ?: return null
+            val item = jsonItem(content) ?: return null
             fun field(name: String) = (item[name] as? JsonPrimitive)?.contentOrNull.orEmpty()
             val large = field("big_src").ifEmpty { field("src") }
             if (large.isEmpty()) return null
@@ -120,6 +165,25 @@ data class ImPicture(val large: String, val small: String, val width: Int, val h
                 height = size.getOrNull(1) ?: 0,
             )
         }
+
+        /** The longer side a picture has in the conversation, at most. */
+        private const val ShownSide = 640
+
+        /**
+         * What a message holds that sends the uploaded picture [id], at [url] in [width] by
+         * [height]. The conversation shows the same one: the server's smaller one is a thumbnail.
+         */
+        fun content(id: Long, url: String, width: Int, height: Int): String = buildJsonArray {
+            val scale = minOf(1f, ShownSide / maxOf(width, height, 1).toFloat())
+            addJsonObject {
+                put("bsize", "${(width * scale).roundToInt()},${(height * scale).roundToInt()}")
+                put("big_src", url)
+                put("type", "3")
+                put("src", url)
+                if (id > 0) put("picId", id)
+                put("big_size", "$width,$height")
+            }
+        }.toString()
     }
 }
 
@@ -135,7 +199,7 @@ data class ImPush(val groupId: Long, val groupType: Int, val messageId: Long, va
 /**
  * The private message server, reached over a WebSocket opened on demand: the handshake, the
  * groups it lists, a group's messages after a given one, the server's pushes while the connection
- * is open, sending a text and telling how far the user has read.
+ * is open, sending a message and telling how far the user has read.
  */
 class ImRemoteDataSource(
     private val commonParams: CommonParams,
@@ -251,11 +315,11 @@ class ImRemoteDataSource(
      * them; the server answers with it. Fails with [ImMessageRefusedException] when the server
      * turns the message down.
      */
-    suspend fun send(toUid: Long, text: String, recordId: Long): ImSent {
+    suspend fun send(toUid: Long, content: String, recordId: Long, type: Int = ImMessage.Text): ImSent {
         connect()
         val open = checkNotNull(connection)
         val request = CommitPersonalMsgRequest(
-            CommitPersonalMsgRequestData(toUid = toUid, msgType = ImMessage.Text, content = text, recordId = recordId)
+            CommitPersonalMsgRequestData(toUid = toUid, msgType = type, content = content, recordId = recordId)
         )
         val answer = open.request(SendCmd, request.encode())
         val response = CommitPersonalMsgResponse.ADAPTER.decode(answer.payload)

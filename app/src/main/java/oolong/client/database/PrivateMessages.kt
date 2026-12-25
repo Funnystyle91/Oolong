@@ -9,7 +9,10 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Update
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -30,7 +33,7 @@ data class PrivateMessageEntity(
     @ColumnInfo(name = "peer_id") val peerId: Long,
     @ColumnInfo(name = "from_me") val fromMe: Boolean,
     val type: Int,
-    /** The text, or empty for a picture. */
+    /** The text, empty for a picture; for a voice or a kind that can't be shown, the content as it came. */
     val text: String,
     /** A picture's address, up to 900 px on its longer side. */
     val picture: String?,
@@ -63,7 +66,7 @@ data class PrivateChatEntity(
 )
 
 /**
- * A text account [owner] wrote to [peerId] that the server has not taken yet: being sent, or
+ * A text or picture account [owner] wrote to [peerId] that the server has not taken yet: being sent, or
  * failed. Once taken it becomes a [PrivateMessageEntity] under the id the server gave it, and the
  * same message pulled later is that one again.
  */
@@ -83,6 +86,12 @@ data class PrivateOutboxEntity(
     val failed: Boolean,
     /** Why the server turned it down, when it said. */
     val reason: String?,
+    /** For a picture, the name of the file it waits in; null for a text. */
+    val picture: String? = null,
+    @ColumnInfo(name = "picture_width", defaultValue = "0") val pictureWidth: Int = 0,
+    @ColumnInfo(name = "picture_height", defaultValue = "0") val pictureHeight: Int = 0,
+    /** For a picture once uploaded, what the message holds: sent again, it isn't uploaded again. */
+    val uploaded: String? = null,
 )
 
 /** What account [owner] has written to [peerId] and not sent: the conversation's draft. */
@@ -126,7 +135,7 @@ interface PrivateMessageDao {
             m.text AS last_text, m.picture AS last_picture, m.picture_width AS last_picture_width,
             m.picture_height AS last_picture_height, m.time AS last_time,
             (SELECT COUNT(*) FROM private_messages u
-                WHERE u.owner = c.owner AND u.peer_id = c.peer_id AND u.from_me = 0 AND u.type IN (:counted) AND u.id > c.read_up_to) AS unread
+                WHERE u.owner = c.owner AND u.peer_id = c.peer_id AND u.from_me = 0 AND u.type NOT IN (:notes) AND u.id > c.read_up_to) AS unread
         FROM private_chats c
         JOIN private_messages m ON m.owner = c.owner AND m.peer_id = c.peer_id
             AND m.id = (SELECT MAX(id) FROM private_messages x WHERE x.owner = c.owner AND x.peer_id = c.peer_id)
@@ -134,18 +143,18 @@ interface PrivateMessageDao {
         ORDER BY m.id DESC
         """
     )
-    fun chats(owner: Long, counted: List<Int>): Flow<List<PrivateChatRow>>
+    fun chats(owner: Long, notes: List<Int>): Flow<List<PrivateChatRow>>
 
     /** The messages from the other sides not read yet, every conversation's, oldest first. */
     @Query(
         """
         SELECT u.* FROM private_messages u
         JOIN private_chats c ON c.owner = u.owner AND c.peer_id = u.peer_id
-        WHERE u.owner = :owner AND u.from_me = 0 AND u.type IN (:counted) AND u.id > c.read_up_to
+        WHERE u.owner = :owner AND u.from_me = 0 AND u.type NOT IN (:notes) AND u.id > c.read_up_to
         ORDER BY u.id
         """
     )
-    suspend fun unread(owner: Long, counted: List<Int>): List<PrivateMessageEntity>
+    suspend fun unread(owner: Long, notes: List<Int>): List<PrivateMessageEntity>
 
     @Query("SELECT * FROM private_chats WHERE owner = :owner AND peer_id = :peerId")
     fun chatFlow(owner: Long, peerId: Long): Flow<PrivateChatEntity?>
@@ -181,8 +190,15 @@ interface PrivateMessageDao {
     @Query("SELECT MAX(record_id) FROM private_outbox WHERE owner = :owner AND peer_id = :peerId")
     suspend fun lastRecordId(owner: Long, peerId: Long): Long?
 
-    @Upsert
-    suspend fun upsertOutbox(item: PrivateOutboxEntity)
+    @Insert
+    suspend fun insertOutbox(item: PrivateOutboxEntity)
+
+    /** Changes a message still waiting; one deleted meanwhile, with its conversation, stays deleted. */
+    @Update
+    suspend fun updateOutbox(item: PrivateOutboxEntity): Int
+
+    @Query("SELECT picture FROM private_outbox WHERE owner = :owner AND peer_id = :peerId AND picture IS NOT NULL")
+    suspend fun waitingPictures(owner: Long, peerId: Long): List<String>
 
     @Query("DELETE FROM private_outbox WHERE owner = :owner AND record_id = :recordId")
     suspend fun deleteOutbox(owner: Long, recordId: Long)
@@ -284,5 +300,15 @@ interface PrivateMessageDao {
         deleteCursors(owner)
         deleteAllOutbox(owner)
         deleteAllDrafts(owner)
+    }
+}
+
+/**
+ * Pulls every account's messages from the start once more: voices and other kinds were left out
+ * before. Those kept already stay as they are, and how far each conversation was read too.
+ */
+val MIGRATION_13_14 = object : Migration(13, 14) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("DELETE FROM private_message_cursors")
     }
 }

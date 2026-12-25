@@ -16,11 +16,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import oolong.client.R
+import oolong.client.data.link.postUrl
 import oolong.client.data.post.ReplyTarget
 import oolong.client.data.settings.SettingKeys
 import oolong.client.data.settings.settingAsState
 import oolong.client.model.PostContent
 import oolong.client.model.SubPost
+import oolong.client.navigation.ForumMemberSheetKey
 import oolong.client.navigation.Navigator
 import oolong.client.navigation.ProvideNavigator
 import oolong.client.navigation.ThreadKey
@@ -136,10 +138,26 @@ fun SubPostsRoute(
                 SubPostsEvent.AgreePost -> viewModel.agreePost()
                 is SubPostsEvent.AgreeSubPost -> viewModel.agreeSubPost(event.subPostId)
                 is SubPostsEvent.OpenUser -> navigator.navigate(UserProfileKey(event.userId))
+                is SubPostsEvent.OpenForumMember -> current.forum?.let { forum ->
+                    navigator.navigate(
+                        ForumMemberSheetKey(
+                            uid = event.user.id,
+                            name = event.user.displayName,
+                            portrait = event.user.portrait,
+                            level = event.user.level,
+                            forumId = forum.id,
+                            forumName = forum.name,
+                        )
+                    )
+                }
+
                 is SubPostsEvent.SetSort -> viewModel.setSort(event.sort)
                 is SubPostsEvent.Reply -> openReply(event.subPost)
                 SubPostsEvent.ReplyToPost -> openReply()
                 is SubPostsEvent.Copy -> copySheets?.show(event.content)
+                is SubPostsEvent.CopyLink ->
+                    TiebaUtil.copyText(context, postUrl(current.threadId, event.postId, event.subPostId))
+
                 is SubPostsEvent.Report -> coroutineScope.launch {
                     TiebaUtil.reportPost(context, navigator, event.postId.toString())
                 }

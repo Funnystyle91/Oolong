@@ -106,6 +106,7 @@ fun ConcernScreen(
                                 FeedCard(
                                     thread = item.thread,
                                     showReplyTime = true,
+                                    markRead = true,
                                     onClick = events.onOpen,
                                     onClickReply = events.onOpenReplies,
                                     onAgree = events.onAgree,

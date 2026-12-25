@@ -2,8 +2,6 @@ package oolong.client.data.forum
 
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import oolong.client.arch.IoDispatcher
 import oolong.client.arch.Page
@@ -22,13 +20,11 @@ import oolong.client.model.ForumTab
 import oolong.client.model.GoodClass
 import oolong.client.model.ThreadSummary
 import oolong.client.model.plainText
-import oolong.core.network.forum.FirstGet
 import oolong.core.network.forum.ForumRemoteDataSource
 import oolong.core.network.forum.FrsTab
 import oolong.core.network.forum.LikeRemoteDataSource
 import oolong.core.network.protos.ThreadInfo
 import oolong.core.network.protos.User
-import oolong.core.network.protos.feed.LayoutFactory
 import oolong.core.network.protos.forumRuleDetail.ForumRuleDetailResponseData
 import oolong.core.network.protos.forumRuleDetail.ForumRuleSection
 import oolong.core.network.protos.frsPage.FrsPageResponseData
@@ -122,9 +118,6 @@ class ForumRepository @Inject constructor(
      * A page of [tab]'s threads from [cursor], as the forum page asks for them. [forumId] may be 0
      * until frs/page has returned it.
      *
-     * @param opening whether the forum page is opening: its first page then comes twice at once,
-     *   for the tab the forum picks, and for the latest threads in [sortType] when that isn't the
-     *   default; another tab is then asked for again
      * @param goodClassId the class of good threads to list, 0 for all of them
      */
     suspend fun threads(
@@ -134,31 +127,18 @@ class ForumRepository @Inject constructor(
         cursor: ForumCursor,
         sortType: Int = ForumSort.REPLY_TIME,
         goodClassId: Int = 0,
-        opening: Boolean = false,
-        onForum: (ForumDetail) -> Unit = {},
     ): ForumThreadsPage = withContext(io) {
         val frsTab = tab.frsTab()
         val sort = if (tab == ForumTab.Latest) sortType else -1
         when (cursor) {
             is ForumCursor.FrsPage -> {
-                if (cursor.page == 1 && opening) {
-                    val opened = open(forumName, if (tab == ForumTab.Latest) sortType else ForumSort.REPLY_TIME, onForum)
-                    // Its own tab in its own order, as this one asks
-                    if (opened.tabId == frsTab?.id && (tab != ForumTab.Latest || opened.sortType == sortType)) {
-                        return@withContext opened.page
-                    }
-                    // The forum opened on another tab: this one is asked for as switching to it would
-                    val forum = opened.page.forum
-                    val rest = threads(forumName, forum?.id ?: forumId, tab, cursor, sortType, goodClassId)
-                    return@withContext rest.copy(forum = forum ?: rest.forum, tbs = opened.page.tbs ?: rest.tbs)
-                }
                 val first = cursor.page == 1
                 val data = remote.page(
                     forumName, forumId, frsTab, cursor.page, if (first) 1 else 2, sort, goodClassId,
                     commonInfo = commonInfo[forumName].orEmpty(), shownThreads = cursor.shown,
                 )
                 recent.keep(RecentResponses.ForumPage, data.encode())
-                frsPage(forumName, tab, cursor, data, emptyList())
+                frsPage(forumName, tab, cursor, data)
             }
 
             is ForumCursor.FrsThreads -> {
@@ -199,43 +179,15 @@ class ForumRepository @Inject constructor(
         }
     }
 
-    /**
-     * The forum's page as it opens, on the tab the forum picks, in [sortType] if it isn't the
-     * default and otherwise in the forum's own order. The forum itself goes to [onForum] as soon as
-     * the quick answer has it, ahead of the threads.
-     */
-    private suspend fun open(forumName: String, sortType: Int, onForum: (ForumDetail) -> Unit): Opened = coroutineScope {
-        // As the official client opens a forum: quickly with the pinned threads, and in full,
-        // which leaves them out; neither names a tab, so the forum opens on its own
-        val quick = async {
-            runCatching { remote.page(forumName, 0, null, 1, 1, -1, firstGet = FirstGet.Less) }.getOrNull()
-                ?.also { less -> less.toForumDetail()?.let(onForum) }
-        }
-        // The official client opens in the forum's order even when the user last picked another,
-        // and only later pages follow the pick; asking for it here has the first page follow it too
-        val sort = if (sortType == ForumSort.REPLY_TIME) -1 else sortType
-        val full = async { remote.page(forumName, 0, null, 1, 1, sort, firstGet = FirstGet.Normal) }
-        val data = full.await()
-        val less = quick.await()
-        less?.let { recent.keep(RecentResponses.ForumPage, it.encode()) }
-        recent.keep(RecentResponses.ForumPage, data.encode())
-        val pinned = less?.page_data?.feed_list.orEmpty().filter { it.layout == TopThreadsLayout }
-        val tab = data.page_data_tab_id.takeIf { it != 0 } ?: data.frs_tab_default
-        Opened(tab, data.sort_type, frsPage(forumName, null, ForumCursor.FrsPage(1), data, pinned))
-    }
-
-    private class Opened(val tabId: Int, val sortType: Int, val page: ForumThreadsPage)
-
     /** A page of frs/page: its threads, pinned ones first, and where the next ones come from. */
     private fun frsPage(
         forumName: String,
-        tab: ForumTab?,
+        tab: ForumTab,
         cursor: ForumCursor.FrsPage,
         data: FrsPageResponseData,
-        pinned: List<LayoutFactory>,
     ): ForumThreadsPage {
         data.frs_common_info.takeIf { it.isNotEmpty() }?.let { commonInfo[forumName] = it }
-        val threads = (pinned + data.page_data?.feed_list.orEmpty()).toThreadSummaries(emoticons)
+        val threads = data.page_data?.feed_list.orEmpty().toThreadSummaries(emoticons)
             .ifEmpty { data.thread_list.toSummaries(data.user_list) }
             .let(::filter)
             .distinctBy { it.id }
@@ -337,7 +289,6 @@ private const val LatestTabId = 503
 private const val LatestTabType = 14
 private const val HotTabId = 1
 private const val HotTabType = 13
-private const val TopThreadsLayout = "frs_top_thread_card"
 
 private fun FrsPageResponseData.toForumDetail(): ForumDetail? {
     val forum = forum ?: return null
@@ -364,6 +315,7 @@ private fun FrsPageResponseData.toForumDetail(): ForumDetail? {
         signedDays = signUser?.cont_sign_num ?: 0,
         todaySignCount = forum.sign_in_info?.forum_info?.current_rank_info?.sign_count ?: 0,
         hasHead = forum.has_frs_star == 1 || activity_head?.head_imgs?.isNotEmpty() == true,
+        headImage = headImage(),
         ruleTitle = forum_rule?.takeIf { it.has_forum_rule == 1 }?.title?.takeIf { it.isNotEmpty() },
         goodClasses = forum.good_classify.map { GoodClass(it.class_id, it.class_name) }.toImmutableList(),
         tabs = (ForumTab.Fixed + custom).toImmutableList(),
@@ -371,6 +323,16 @@ private fun FrsPageResponseData.toForumDetail(): ForumDetail? {
         postingRefused = postingRefused(),
     )
 }
+
+/** The picture the forum has set for the top of its page; its place may hold an advert or a stock gradient instead. */
+private fun FrsPageResponseData.headImage(): String? = activity_head
+    ?.takeIf { !it.is_ad }
+    ?.head_imgs
+    ?.firstOrNull { it.type == HEAD_PICTURE_TYPE && it.img_url.isNotEmpty() && it.play_url.isEmpty() }
+    ?.img_url
+
+/** The type of a head image that is the forum's own picture. */
+private const val HEAD_PICTURE_TYPE = 1
 
 /**
  * Why a thread can't be started here, from the page's anti-spam state: the forum taking nothing

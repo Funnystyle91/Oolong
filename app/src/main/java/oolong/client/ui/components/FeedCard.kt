@@ -1,6 +1,7 @@
 package oolong.client.ui.components
 
 import androidx.compose.animation.Animatable
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -76,6 +77,7 @@ import oolong.client.model.ThreadImage
 import oolong.client.model.ThreadSummary
 import oolong.client.model.ThreadVideo
 import oolong.client.model.User
+import oolong.client.model.threadId
 import oolong.client.navigation.transition.PageOrigin
 import oolong.client.navigation.transition.pageHero
 import oolong.client.navigation.transition.pageOrigin
@@ -95,6 +97,7 @@ import oolong.client.ui.designsystem.UserHeaderPlaceholder
 import oolong.client.ui.designsystem.adaptive.LocalWindowSizeClass
 import oolong.client.ui.designsystem.adaptive.WindowWidthSizeClass
 import oolong.client.ui.designsystem.onSecondaryClick
+import oolong.client.ui.designsystem.pageAccentOrPrimary
 import oolong.client.ui.designsystem.placeholder.PlaceholderHighlight
 import oolong.client.ui.designsystem.placeholder.fade
 import oolong.client.ui.designsystem.placeholder.placeholder
@@ -134,8 +137,28 @@ internal fun AuthorName(text: AnnotatedString) {
 
 /** The time and other small facts under a name. */
 @Composable
-internal fun MetaText(text: String) {
+internal fun MetaText(text: String) = MetaText(AnnotatedString(text))
+
+@Composable
+internal fun MetaText(text: AnnotatedString) {
     Text(text = text, fontSize = 12.sp, lineHeight = 16.sp, color = ExtendedTheme.colors.textSecondary)
+}
+
+/** [time], and after it how many replies came since the thread was read, if any did. */
+@Composable
+private fun TimeText(time: String, newReplies: Int) {
+    if (newReplies == 0) return MetaText(time)
+    val new = pluralStringResource(id = R.plurals.new_replies, count = newReplies, newReplies.getShortNumString())
+    val accent = pageAccentOrPrimary()
+    MetaText(
+        remember(time, new, accent) {
+            buildAnnotatedString {
+                append(time)
+                append(" · ")
+                withStyle(SpanStyle(color = accent, fontWeight = FontWeight.Medium)) { append(new) }
+            }
+        },
+    )
 }
 
 @Composable
@@ -148,6 +171,8 @@ fun UserHeader(
     time: Int? = null,
     /** Whether the time is when the thread last had a reply, which says so, rather than when it was posted. */
     replied: Boolean = false,
+    /** How many replies the thread got since it was read. */
+    newReplies: Int = 0,
     content: @Composable RowScope.() -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -184,7 +209,7 @@ fun UserHeader(
             onClick()
         },
         desc = validTime?.let { seconds ->
-            @Composable { MetaText(text = if (replied) repliedTime(seconds.toLong()) else relativeTime(seconds.toLong())) }
+            @Composable { TimeText(time = if (replied) repliedTime(seconds.toLong()) else relativeTime(seconds.toLong()), newReplies = newReplies) }
         },
         content = content,
         modifier = modifier
@@ -279,7 +304,10 @@ fun ThreadContent(
     isGood: Boolean = false,
     maxLines: Int = 3,
     highlightKeywords: ImmutableList<String> = persistentListOf(),
+    /** Whether the thread was read before, which its words then show by being fainter. */
+    read: Boolean = false,
 ) {
+    val color by animateColorAsState(if (read) ExtendedTheme.colors.textSecondary else ExtendedTheme.colors.text, Motion.fadeIn(), label = "read")
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -305,7 +333,7 @@ fun ThreadContent(
             HighlightText(
                 text = titleText,
                 fontSize = 16.sp,
-                color = ExtendedTheme.colors.text,
+                color = color,
                 overflow = TextOverflow.Ellipsis,
                 maxLines = 2,
                 // Bold in the style rather than as a parameter, so highlighted keywords stay bold
@@ -317,7 +345,7 @@ fun ThreadContent(
             HighlightText(
                 text = remember(abstractText) { abstractText.emoticonString },
                 fontSize = 15.sp,
-                color = ExtendedTheme.colors.text,
+                color = color,
                 overflow = TextOverflow.Ellipsis,
                 maxLines = maxLines,
                 style = MaterialTheme.typography.body1,
@@ -777,6 +805,8 @@ fun FeedCard(
      * when it was posted. A thread with no reply after it was posted tells the latter either way.
      */
     showReplyTime: Boolean = false,
+    /** Whether to show that the thread was read before, and what is new in it since. */
+    markRead: Boolean = false,
     /** Long-pressing the card, at its bounds and the press in the window, with the card as an origin. */
     onLongPress: ((ThreadSummary, from: Rect, at: Offset, origin: PageOrigin) -> Unit)? = null,
     dislikeAction: @Composable () -> Unit = {},
@@ -816,6 +846,7 @@ fun FeedCard(
     val author = thread.author
     val reply = thread.reply
     val replied = showReplyTime && thread.lastReplyTime > thread.createTime
+    val read = if (markRead) rememberReadMark(thread.threadId, thread.replyCount) else null
     // The thread page opens out of the card, and closes back into it
     val origin = rememberPageOrigin()
     Card(
@@ -829,6 +860,7 @@ fun FeedCard(
                     portrait = author.portrait,
                     time = (if (replied) thread.lastReplyTime else thread.createTime).toInt(),
                     replied = replied,
+                    newReplies = read?.newReplies ?: 0,
                     onClick = { onClickUser(author) },
                 ) { dislikeAction() }
             }
@@ -841,6 +873,7 @@ fun FeedCard(
                 showTitle = thread.title.isNotBlank(),
                 showAbstract = thread.abstract.isNotBlank(),
                 isGood = thread.isGood,
+                read = read != null,
             )
 
             ThreadMedia(

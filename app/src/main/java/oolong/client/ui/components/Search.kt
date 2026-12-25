@@ -281,6 +281,7 @@ fun SearchThreadItem(
                 showAbstract = item.content.isNotBlank(),
                 maxLines = 2,
                 highlightKeywords = (searchKeyword?.split(" ") ?: emptyList()).toImmutableList(),
+                read = rememberReadMark(item.threadId) != null,
             )
             val thread = item.thread
             val quoted = item.quoted

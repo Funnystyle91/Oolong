@@ -20,6 +20,7 @@ import androidx.compose.material.rememberScaffoldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +35,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -64,6 +66,7 @@ import oolong.client.ui.designsystem.rememberSharedHeaderState
 import oolong.client.ui.designsystem.sharedHeaderPinned
 import oolong.client.ui.designsystem.states.DefaultErrorScreen
 import oolong.client.ui.designsystem.states.StateScreen
+import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.Symbols
 import oolong.client.ui.designsystem.toListStart
 import oolong.client.ui.designsystem.underSharedHeader
@@ -133,6 +136,12 @@ private fun ForumContent(
     // Another order loading shows by the list dimming, not by the pull's spinner
     val refreshing = currentList.refresh == LoadStatus.Loading && currentList.items.isNotEmpty() && state.switching != state.selectedTab
 
+    val picture = rememberForumPicture(forum.headImage)
+    // White on the picture, until the bar's own glass has come in over it
+    val switchPx = with(LocalDensity.current) { PictureChromeSwitch.toPx() }
+    val onPicture by remember(picture, header, switchPx) { derivedStateOf { picture.shown && header.collapsed < switchPx } }
+    if (onPicture) LightStatusBarIcons()
+
     val accent = rememberAvatarAccent(forum.avatar)
     // 荣耀 AI 随心握：左手握持时悬浮按钮贴左，右手/未知保持默认右下
     val fabAtStart = LocalGripState.current == GripStateHolder.GRIP_LEFT
@@ -147,6 +156,7 @@ private fun ForumContent(
                 ForumTopBar(
                     onEvent = onEvent,
                     menu = forumMenu(onEvent, liked = forum.liked),
+                    onPicture = onPicture,
                     title = { ForumBarTitle(forum, onEvent) },
                     hiddenFraction = { away.value },
                     pinnedOffset = { header.pinnedOffset },
@@ -221,17 +231,21 @@ private fun ForumContent(
                 pagerState = pagerState,
                 contentPadding = contentPadding,
                 key = { tabs.getOrNull(it)?.toString() ?: it },
-                wash = pageWash(),
-                // The header and the lists follow a pull; the colour behind them stays
+                wash = if (picture.shown) Color.Unspecified else pageWash(),
+                backdrop = if (picture.expected) ({ ForumPicture(picture, contentPadding.calculateTopPadding(), pull = { header.pull() }) }) else null,
+                // The header and the lists follow a pull, and a picture grows with them; the
+                // colour behind them stays
                 frame = { content ->
                     PullRefresh(
                         refreshing = refreshing,
                         onRefresh = { onEvent(ForumEvent.Refresh) },
                         indicatorTop = contentPadding.calculateTopPadding(),
                         endPull = if (currentList.hasMore) EndPull.None else EndPull.Tease,
+                        // Comes out over the picture, as the bar's buttons are
+                        indicatorColor = if (picture.shown) Color.White else ExtendedTheme.colors.emphasis,
                     ) { content() }
                 },
-                header = { ForumHeader(forum = forum, loggedIn = state.loggedIn, joining = state.joining, onEvent = onEvent, modifier = Modifier.fillMaxWidth()) },
+                header = { ForumHeader(forum = forum, underPicture = picture.expected, loggedIn = state.loggedIn, joining = state.joining, onEvent = onEvent, modifier = Modifier.fillMaxWidth()) },
             ) { page ->
                 val tab = tabs.getOrNull(page) ?: return@SharedHeaderPager
                 val list = state.list(tab)
@@ -319,6 +333,9 @@ private fun ForumLoading(state: ForumState, onEvent: (ForumEvent) -> Unit, modif
         }
     }
 }
+
+/** How far the page scrolls before the bar over a forum's picture turns to its usual colours. */
+private val PictureChromeSwitch = 16.dp
 
 /** How far a list dims while another order or class of it loads. */
 private const val SwitchingAlpha = 0.4f

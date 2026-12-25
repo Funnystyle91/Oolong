@@ -61,6 +61,7 @@ import oolong.client.ui.components.BlockableContent
 import oolong.client.ui.components.ContentImage
 import oolong.client.ui.components.EmoticonText
 import oolong.client.ui.components.ErrorScreen
+import oolong.client.ui.components.rememberReadMark
 import oolong.client.ui.designsystem.Avatar
 import oolong.client.ui.designsystem.Chip
 import oolong.client.ui.designsystem.LocalContextMenus
@@ -354,6 +355,7 @@ private fun HotThreadRow(
     modifier: Modifier = Modifier,
 ) {
     val thread = item.ranked.thread
+    val read = rememberReadMark(thread.id) != null
     val menus = LocalContextMenus.current
     val origin = rememberPageOrigin()
     val coords = rememberCoordinatesRef()
@@ -414,7 +416,7 @@ private fun HotThreadRow(
             Text(
                 text = thread.title.ifEmpty { thread.abstract },
                 style = TextStyles.name,
-                color = ExtendedTheme.colors.text,
+                color = if (read) ExtendedTheme.colors.textSecondary else ExtendedTheme.colors.text,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )

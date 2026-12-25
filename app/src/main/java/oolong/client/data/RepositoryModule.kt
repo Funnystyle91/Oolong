@@ -50,10 +50,13 @@ import oolong.client.data.settings.Settings
 import oolong.client.data.thread.EmoticonRegistry
 import oolong.client.data.thread.SubPostSort
 import oolong.client.data.thread.SubPostSortStore
+import oolong.client.data.thread.ThreadSort
+import oolong.client.data.thread.ThreadSortDefault
 import oolong.client.data.web.WebSessions
 import oolong.client.diagnostics.FileRecentResponses
 import oolong.client.diagnostics.RecentResponses
 import oolong.core.network.im.ImRemoteDataSource
+import oolong.core.network.upload.UploadRemoteDataSource
 import oolong.core.network.user.UserRemoteDataSource
 import java.io.File
 import javax.inject.Singleton
@@ -91,6 +94,13 @@ abstract class RepositoryModule {
         @Provides
         fun provideActivityThreadFilter(settings: Settings): ActivityThreadFilter =
             ActivityThreadFilter { settings[SettingKeys.BlockActivity] }
+
+        @Provides
+        fun provideThreadSortDefault(settings: Settings): ThreadSortDefault =
+            ThreadSortDefault {
+                val value = settings[SettingKeys.ThreadSort].toIntOrNull()
+                ThreadSort.entries.firstOrNull { it.value == value } ?: ThreadSort.OldestFirst
+            }
 
         @Provides
         fun provideSubPostSortStore(settings: Settings): SubPostSortStore = object : SubPostSortStore {
@@ -155,7 +165,7 @@ abstract class RepositoryModule {
 
         @Provides
         @Singleton
-        fun providePrivateMessageServer(remote: ImRemoteDataSource): PrivateMessageServer = ImServer(remote)
+        fun providePrivateMessageServer(remote: ImRemoteDataSource, uploads: UploadRemoteDataSource): PrivateMessageServer = ImServer(remote, uploads)
 
         @Provides
         @Singleton

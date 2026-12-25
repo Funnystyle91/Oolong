@@ -30,12 +30,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import oolong.client.R
 import oolong.client.data.draft.DraftContent
+import oolong.client.data.link.postUrl
 import oolong.client.data.post.ReplyTarget
 import oolong.client.data.settings.SettingKeys
 import oolong.client.data.settings.settingAsState
-import oolong.client.data.thread.ThreadSort
+import oolong.client.data.thread.NewReplies
 import oolong.client.model.PostContent
 import oolong.client.navigation.ForumKey
+import oolong.client.navigation.ForumMemberSheetKey
 import oolong.client.navigation.Navigator
 import oolong.client.navigation.ProvideNavigator
 import oolong.client.navigation.ReaderKey
@@ -86,7 +88,7 @@ fun ThreadRoute(
         val people = sequence {
             current.thread?.author?.let { yield(it to lzRole) }
             current.posts.items.forEach { item ->
-                yield(item.post.author to String.format(floorRole, item.post.floor))
+                yield(item.post.author to if (item.post.floor > 0) String.format(floorRole, item.post.floor) else "")
                 item.post.subPosts.forEach { yield(it.author to "") }
             }
         }
@@ -102,6 +104,7 @@ fun ThreadRoute(
             override fun show(threadId: Long, postId: Long) = viewModel.goToPost(postId)
         }
     }
+    val resources = LocalResources.current
     LaunchedEffect(viewModel) {
         var scrolling: Job? = null
         viewModel.effect.collect { effect ->
@@ -123,13 +126,17 @@ fun ThreadRoute(
                         if (listState.scrollOnceShown(viewModel.state) { it.indexOfPost(effect.postId) }) landed.land(effect.postId)
                     }
                 }
+
+                is ThreadEffect.OfferPlace -> launch {
+                    val text = resources.getString(R.string.message_thread_last_read, effect.place.floor)
+                    if (AppToast.ask(text, resources.getString(R.string.button_resume_reading))) viewModel.resumeAt(effect.place)
+                }
             }
         }
     }
 
     // Opened from the thread store while the thread has posts past the stored mark
     var offeredStoreUpdate by rememberSaveable { mutableStateOf(false) }
-    val resources = LocalResources.current
     LaunchedEffect(Unit) {
         if (offeredStoreUpdate || from != ThreadPageFrom.FROM_STORE || extra !is ThreadPageFromStoreExtra) {
             return@LaunchedEffect
@@ -166,6 +173,25 @@ fun ThreadRoute(
         onBack = { navigator.navigateUp() },
     ) {
         Text(text = stringResource(R.string.message_update_collect_mark, storeMarkFloor))
+    }
+
+    // The page stays where the user was reading: only a new floor right by what is on screen is
+    // scrolled to, and any other is a button away
+    SideEffect {
+        reply.announceSent = { message, postId, inPost ->
+            val current = viewModel.state.value
+            when {
+                inPost || !viewModel.showsOwnReplies() -> context.toastShort(message)
+                listState.isWhereRepliesComeIn(current, except = postId) -> {
+                    context.toastShort(message)
+                    viewModel.goToSentReply(postId)
+                }
+
+                else -> coroutineScope.launch {
+                    if (AppToast.ask(message, resources.getString(R.string.button_view))) viewModel.goToSentReply(postId)
+                }
+            }
+        }
     }
 
     // The reply's draft is listed by the thread's title
@@ -210,11 +236,9 @@ fun ThreadRoute(
                     viewModel.setSeeLz(event.seeLz)
                 }
 
-                ThreadEvent.ToggleSort -> {
-                    listState.keepRepliesStart()
-                    viewModel.setSort(
-                        if (current.query.sort == ThreadSort.NewestFirst) ThreadSort.OldestFirst else ThreadSort.NewestFirst
-                    )
+                is ThreadEvent.SetSort -> {
+                    if (event.sort != current.query.sort) listState.keepRepliesStart()
+                    viewModel.setSort(event.sort)
                 }
 
                 ThreadEvent.OpenReader -> navigator.navigate(
@@ -235,6 +259,19 @@ fun ThreadRoute(
                 is ThreadEvent.Vote -> viewModel.vote(event.optionIds)
                 ThreadEvent.OpenForum -> thread?.let { navigator.navigate(ForumKey(it.forum.name)) }
                 is ThreadEvent.OpenUser -> navigator.navigate(UserProfileKey(event.userId))
+                is ThreadEvent.OpenForumMember -> thread?.forum?.let { forum ->
+                    navigator.navigate(
+                        ForumMemberSheetKey(
+                            uid = event.user.id,
+                            name = event.user.displayName,
+                            portrait = event.user.portrait,
+                            level = event.user.level,
+                            forumId = forum.id,
+                            forumName = forum.name,
+                        )
+                    )
+                }
+
                 is ThreadEvent.Reply -> if (thread != null) {
                     val post = event.post
                     val subPost = event.subPost
@@ -301,6 +338,9 @@ fun ThreadRoute(
                     "https://tieba.baidu.com/p/${current.query.threadId}?see_lz=${if (current.query.seeLz) 1 else 0}"
                 )
 
+                is ThreadEvent.CopyPostLink ->
+                    TiebaUtil.copyText(context, postUrl(current.query.threadId, event.postId, event.subPostId))
+
                 is ThreadEvent.StoreAt -> viewModel.addStore(event.post)
                 ThreadEvent.StoreAtLastRead -> viewModel.addStore()
                 ThreadEvent.RemoveStore -> viewModel.removeStore()
@@ -329,6 +369,21 @@ fun ThreadRoute(
 /** The words of a post, for quoting it: its text, without pictures or other media. */
 private fun List<PostContent>.plainText(): String =
     filterIsInstance<PostContent.Text>().joinToString("") { text -> text.spans.joinToString("") { it.text } }.trim()
+
+/**
+ * Whether a new floor comes in next to what is on screen: the last floor of a thread loaded to its
+ * end, or newest first the first one, [except] the new one itself.
+ */
+private fun LazyListState.isWhereRepliesComeIn(state: ThreadState, except: Long): Boolean {
+    val floors = state.posts.items
+    val next = when (state.query.sort.newReplies) {
+        NewReplies.AtEnd -> if (state.posts.hasMore) return false else floors.lastOrNull { it.post.id != except }
+        NewReplies.AtTop -> floors.firstOrNull { it.post.id != except }
+        NewReplies.Nowhere -> return false
+    } ?: return true
+    val key = "$POST_KEY_PREFIX${next.post.id}"
+    return layoutInfo.visibleItemsInfo.any { it.key == key }
+}
 
 /**
  * Scrolls to the item [indexIn] finds, once the list shows it and [itemsAfter] more. A scroll

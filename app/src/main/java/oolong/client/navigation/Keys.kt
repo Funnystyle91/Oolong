@@ -17,7 +17,8 @@ data class ThreadKey(
     val forumId: Long? = null,
     val postId: Long = 0,
     val seeLz: Boolean = false,
-    val sortType: Int = 0,
+    /** The order to open in, null for the order the user picked for threads. */
+    val sortType: Int? = null,
     val from: String = "",
     val extra: ThreadPageExtra? = null,
     val scrollToReply: Boolean = false,
@@ -84,6 +85,20 @@ data class ForumSearchPostKey(val forumName: String, val forumId: Long) : Key
 /** User [uid]'s profile, open at [tab]. */
 @Serializable
 data class UserProfileKey(val uid: Long, val tab: UserTab = UserTab.Threads) : Key
+
+/**
+ * How user [uid] stands in a forum and what they posted there, in a sheet. [name], [portrait] and
+ * [level] show until the rest loads.
+ */
+@Serializable
+data class ForumMemberSheetKey(
+    val uid: Long,
+    val name: String,
+    val portrait: String,
+    val level: Int,
+    val forumId: Long,
+    val forumName: String,
+) : Key
 
 /** Whom user [uid] follows, or with [fans] who follows them; [name] heads the page. */
 @Serializable

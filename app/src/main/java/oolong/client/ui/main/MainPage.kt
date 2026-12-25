@@ -132,14 +132,16 @@ fun MainPage(
     val searchKeptAtTop by settingAsState(SettingKeys.SearchAtTop)
     // Beside the rail, whose tabs run down the side, the pages don't swipe
     val swipeTabs by settingAsState(SettingKeys.MainTabSwipe)
+    val barFolds by settingAsState(SettingKeys.NavBarFolds)
     // Beside the rail there is no bar to put it by: it stands at the top of the list
     val searchAtTop = searchKeptAtTop || !showBottomNavigation
 
     ProvideNavigator(navigator = navigator) {
-        // The bar folds to its icons as a tab's content goes on and unfolds as it comes back; it
-        // stays as it is when another tab opens or the user comes back from another page
+        // The bar folds to its icons as a tab's content goes on and unfolds as it comes back, unless
+        // the user keeps it whole; it stays as it is when another tab opens or the user comes back
+        // from another page
         val page = rememberPageScrollState()
-        val navBarCompact = rememberScrollProgress(away = 24.dp, toggle = true, page = page)
+        val navBarCompact = rememberScrollProgress(away = 24.dp, toggle = true, enabled = { barFolds }, page = page)
         GlassScaffold(
             backgroundColor = Color.Transparent,
             pageScroll = page,
@@ -224,6 +226,7 @@ fun MainPage(
                             .graphicsLayer { alpha = 1f - search.progress.value },
                         verticalAlignment = Alignment.Top,
                         userScrollEnabled = swipeTabs && showBottomNavigation && !search.open,
+                        pageNestedScrollConnection = rememberTabsConnection(pagerState),
                     ) { page ->
                         val item = navigationItems.getOrNull(page) ?: return@LazyLoadHorizontalPager
                         // Only the tab in view, so the field search opens from is the one that shows
@@ -258,7 +261,9 @@ fun MainPage(
                 if ((search.open || searchShown) && searchViewModel != null && searchUiState != null) {
                     CompositionLocalProvider(
                         LocalChromePadding provides mainSearchPadding(searchAtTop),
-                        LocalSharedHazeZIndex provides 1f,
+                        // Above the tabs it covers, below the chrome a lens magnifies, which the
+                        // chrome's own glass leaves out of what it shows
+                        LocalSharedHazeZIndex provides 0.5f,
                         LocalSuppressSharedHaze provides !searchShown,
                     ) {
                         Box(modifier = Modifier.graphicsLayer { alpha = search.progress.value }) {
@@ -280,8 +285,11 @@ fun MainPage(
             }
         }
     }
-    MyBackHandler(enabled = tabs.selected != MainTabs.HOME) {
-        tabs.selected = MainTabs.HOME
+    // Back leads to the tab the app starts on, and leaves from there
+    val chosenStart by settingAsState(SettingKeys.StartTab)
+    val startTab = chosenStart.takeIf { chosen -> navigationItems.any { it.id == chosen } } ?: MainTabs.HOME
+    MyBackHandler(enabled = navigationItems[selectedIndex].id != startTab) {
+        tabs.selected = startTab
     }
     // After the tabs' handler, so it is asked first: back from results goes to the history
     MyBackHandler(enabled = search.open) {

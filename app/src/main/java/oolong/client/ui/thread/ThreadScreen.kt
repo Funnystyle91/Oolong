@@ -33,7 +33,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import oolong.client.R
 import oolong.client.data.offline.OfflineThreadInfo
-import oolong.client.data.thread.ThreadSort
 import oolong.client.model.Post
 import oolong.client.ui.designsystem.ConfirmDialog
 import oolong.client.ui.designsystem.GlassScaffold
@@ -72,7 +71,6 @@ fun ThreadScreen(
     val jumpDialog = rememberDialogState()
     val deleteDialog = rememberDialogState()
     var deleting by remember { mutableStateOf<Post?>(null) }
-    val newestFirst = state.query.sort == ThreadSort.NewestFirst
     val viewer = state.viewer.user
     val context = LocalContext.current
     val offlineEntry by rememberOfflineEntry(state.query.threadId)
@@ -131,8 +129,8 @@ fun ThreadScreen(
                     filter = if (state.thread != null) {
                         {
                             ThreadFilterSwitches(
-                                seeLz = state.query.seeLz,
-                                newestFirst = state.query.sort == ThreadSort.NewestFirst,
+                                query = state.query,
+                                hasPick = state.hasPick,
                                 onEvent = handleEvent,
                                 shown = filterShown,
                             )
@@ -167,7 +165,8 @@ fun ThreadScreen(
                             ThreadMenu(
                                 seeLz = state.query.seeLz,
                                 stored = thread.isStored,
-                                newestFirst = newestFirst,
+                                query = state.query,
+                                hasPick = state.hasPick,
                                 currentPage = state.currentPage,
                                 totalPage = state.totalPage,
                                 onEvent = onEvent,
@@ -229,7 +228,7 @@ fun ThreadScreen(
         Text(
             text = stringResource(
                 id = R.string.message_confirm_delete,
-                deleting?.let { stringResource(id = R.string.tip_post_floor, it.floor) }
+                deleting?.let { if (it.floor > 0) stringResource(id = R.string.tip_post_floor, it.floor) else stringResource(id = R.string.this_reply) }
                     ?: stringResource(id = R.string.this_thread)
             )
         )
@@ -241,6 +240,12 @@ fun ThreadScreen(
         onValueChange = { newVal, _ -> "^[0-9]*$".toRegex().matches(newVal) },
         title = { Text(text = stringResource(id = R.string.title_jump_page)) },
     ) {
-        Text(text = stringResource(id = R.string.tip_jump_page, state.currentPage, state.totalPage))
+        Text(
+            text = if (state.currentPage > 0) {
+                stringResource(id = R.string.tip_jump_page, state.currentPage, state.totalPage)
+            } else {
+                stringResource(id = R.string.tip_total_pages, state.totalPage)
+            },
+        )
     }
 }
