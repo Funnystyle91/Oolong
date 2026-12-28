@@ -123,10 +123,10 @@ object OKSignSettings : SettingsPage<OKSignState>(R.string.title_oksign, OKSignS
         }
         group(R.string.title_auto_sign) {
             switch(SettingKeys.AutoSign, R.string.title_auto_sign)
-            time(SettingKeys.AutoSignTime, R.string.title_auto_sign_time, enabled = { stored(SettingKeys.AutoSign) })
-            info(R.string.title_auto_sign_last, value = { lastRunText(conditions.lastRun) })
+            time(SettingKeys.AutoSignTime, R.string.title_auto_sign_time, shown = { stored(SettingKeys.AutoSign) })
+            info(R.string.title_auto_sign_last, shown = { stored(SettingKeys.AutoSign) }, value = { lastRunText(conditions.lastRun) })
         }
-        group(R.string.settings_group_auto_sign_conditions) {
+        group(R.string.settings_group_auto_sign_conditions, shown = { stored(SettingKeys.AutoSign) }) {
             action(
                 R.string.title_exact_alarms,
                 value = { allowed(conditions.exactAlarms) },
@@ -185,7 +185,7 @@ object OKSignSettings : SettingsPage<OKSignState>(R.string.title_oksign, OKSignS
             )
             footer { vendorTip() }
         }
-        group(SettingsHeader.Gap(0.dp)) {
+        group(SettingsHeader.Gap(0.dp), shown = { stored(SettingKeys.AutoSign) }) {
             action(
                 R.string.title_background_guide,
                 external = true,

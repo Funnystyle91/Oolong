@@ -148,6 +148,7 @@ fun BlockRuleScreen(
         dialogState = deleteDialog,
         onConfirm = onDelete,
         confirmText = stringResource(id = R.string.title_delete),
+        destructive = true,
         title = { Text(text = stringResource(id = R.string.title_delete_rule)) },
     )
     GlassScaffold(

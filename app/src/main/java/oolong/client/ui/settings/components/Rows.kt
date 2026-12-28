@@ -103,11 +103,12 @@ class GroupScope<S> internal constructor() {
         )
     }
 
-    /** [setting] as one of [options]: values with their names. */
+    /** [setting] as one of [options], values with their names, but for those [offered] says there is no choosing now. */
     fun choice(
         setting: Setting<String>,
         @StringRes title: Int,
         vararg options: Pair<String, Int>,
+        offered: @Composable S.(String) -> Boolean = { true },
         enabled: @Composable S.() -> Boolean = { true },
         available: Availability = Availability.Always,
         shown: (@Composable S.() -> Boolean)? = null,
@@ -118,7 +119,7 @@ class GroupScope<S> internal constructor() {
             setting = setting,
             title = stringResource(id = title),
             modifier = modifier,
-            entries = options.associate { (value, name) -> value to stringResource(id = name) },
+            entries = options.filter { (value, _) -> offered(value) }.associate { (value, name) -> value to stringResource(id = name) },
             useSelectedAsSummary = true,
             enabled = enabled(this),
         )

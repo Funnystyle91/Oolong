@@ -70,6 +70,7 @@ fun ErrorRecordsPage(
             cleared++
         },
         confirmText = stringResource(id = R.string.button_clear),
+        destructive = true,
         title = { Text(text = stringResource(id = R.string.title_dialog_clear_error_records)) },
     )
     GlassScaffold(
@@ -151,7 +152,7 @@ fun ErrorRecordPage(
         backgroundColor = Color.Transparent,
         topBar = {
             GlassTopBar(
-                title = { GlassTopBarTitle(text = stringResource(id = R.string.title_error_records)) },
+                title = { GlassTopBarTitle(text = stringResource(id = R.string.title_error_details)) },
                 navigationIcon = { BackNavigationIcon(onBackPressed = { navigator.navigateUp() }) },
                 actions = {
                     val record = text

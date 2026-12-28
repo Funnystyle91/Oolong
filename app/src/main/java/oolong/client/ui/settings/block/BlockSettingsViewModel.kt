@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import oolong.client.R
 import oolong.client.arch.Actions
@@ -35,17 +36,24 @@ class BlockSettingsViewModel @Inject constructor(
         .map { rules -> rules.count { it.isActive(System.currentTimeMillis()) } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    val hasRules: StateFlow<Boolean> = repository.blockRules
+        .map { it.isNotEmpty() }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     /** Blocks content containing [word] for the next [SpoilerDays] days. */
     fun blockSpoiler(word: String) {
         val words = word.split(' ', '　').filter { it.isNotBlank() }
         if (words.isEmpty()) return
         actions.launch("spoiler") {
-            repository.add(
+            val id = repository.add(
                 BlockRule(
                     condition = BlockRule.Condition.Text(BlockRule.Pattern.Words(words)),
                     expiresAt = System.currentTimeMillis() + SpoilerDays * DayMillis,
                 ),
             )
+            viewModelScope.launch {
+                if (messages.ask(R.string.toast_spoiler_blocked, R.string.button_undo, words.joinToString(" "), SpoilerDays)) repository.remove(id)
+            }
         }
     }
 

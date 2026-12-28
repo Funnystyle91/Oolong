@@ -1,7 +1,6 @@
 package oolong.client.ui.settings.post
 
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.res.stringResource
 import oolong.client.R
 import oolong.client.data.settings.SettingKeys
 import oolong.client.media.isPhotoPickerAvailable
@@ -23,9 +22,8 @@ val PostSettings = settingsPage(R.string.title_settings_post, PostSettingsKey) {
             "2" to R.string.title_image_watermark_forum_name,
         )
         switch(SettingKeys.DoNotUsePhotoPicker, R.string.title_do_not_use_photo_picker,
-            // Only said when there is no system picker to choose instead
-            summary = { stringResource(id = R.string.summary_photo_picker_not_supported).takeUnless { isPhotoPickerAvailable() } },
-            enabled = { isPhotoPickerAvailable() },
+            // Without a system picker there is nothing to choose instead of
+            available = { isPhotoPickerAvailable() },
         )
     }
 }

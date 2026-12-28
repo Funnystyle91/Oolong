@@ -16,9 +16,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.datastore.preferences.core.edit
+import oolong.client.R
 import oolong.client.data.settings.Setting
 import oolong.client.data.settings.rememberSettings
 import oolong.client.data.settings.settingAsState
@@ -83,37 +85,36 @@ fun EditTextPref(
         onClick = { if (enabled) dialogState.show() },
     )
 
-    if (dialogState.show) {
-        // reset
-        LaunchedEffect(null) {
-            textVal = value
-        }
+    // Starts from what is set each time it opens; it is always here, so closing it can be seen
+    LaunchedEffect(dialogState.show) {
+        textVal = value
+    }
 
-        PromptDialog(
-            onConfirm = {
-                textVal = it
-                onValueChange(it)
-                edit()
-            },
-            modifier = Modifier.onGloballyPositioned {
-                dialogSize = it.size.toSize()
-            },
-            dialogState = dialogState,
-            initialValue = textVal,
-            onValueChange = { newVal, _ ->
-                textVal = newVal
-                onValueChange(newVal)
-                true
-            },
-            title = {
-                if (dialogTitle != null) {
-                    Text(text = dialogTitle)
-                }
-            },
-        ) {
-            if (dialogMessage != null) {
-                Text(text = dialogMessage)
+    PromptDialog(
+        onConfirm = {
+            textVal = it
+            onValueChange(it)
+            edit()
+        },
+        modifier = Modifier.onGloballyPositioned {
+            dialogSize = it.size.toSize()
+        },
+        dialogState = dialogState,
+        initialValue = value,
+        confirmText = stringResource(id = R.string.button_save),
+        onValueChange = { newVal, _ ->
+            textVal = newVal
+            onValueChange(newVal)
+            true
+        },
+        title = {
+            if (dialogTitle != null) {
+                Text(text = dialogTitle)
             }
+        },
+    ) {
+        if (dialogMessage != null) {
+            Text(text = dialogMessage)
         }
     }
 //        AlertDialog(

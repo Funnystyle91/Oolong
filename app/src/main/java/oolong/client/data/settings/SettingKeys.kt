@@ -13,7 +13,11 @@ object SettingKeys {
 
     val UserLikeLastRequestUnix = Setting.long("userLikeLastRequestUnix", 0L)
 
+    /** Whether the person was told that battery saving may be what keeps the daily sign-in from its time. */
     val IgnoreBatteryOptimizationsDialog = Setting.boolean("ignoreBatteryOptimizationsDialog", false)
+
+    /** Whether the system's prompt for notifications was brought up. */
+    val NotificationsAsked = Setting.boolean("notifications_asked", false)
 
     /** Whether a forum's rules and pinned threads are folded into one row, in every forum. */
     val ForumTopsFolded = Setting.boolean("forum_tops_folded", false)

@@ -71,10 +71,12 @@ object AccountSettings : SettingsPage<AccountState>(R.string.title_account_manag
     override fun Effects(state: AccountState) {
         val context = LocalContext.current
         val resources = LocalResources.current
+        val navigator = LocalNavigator.current
         ConfirmDialog(
             dialogState = state.copyBdussDialog,
             onConfirm = { TiebaUtil.copyText(context, state.account?.bduss, isSensitive = true) },
             confirmText = stringResource(id = R.string.title_copy_bduss),
+            title = { Text(text = stringResource(id = R.string.title_dialog_copy_bduss)) },
         ) {
             Text(text = stringResource(id = R.string.summary_copy_bduss))
         }
@@ -89,10 +91,16 @@ object AccountSettings : SettingsPage<AccountState>(R.string.title_account_manag
                         resources.getString(R.string.toast_exit_account_success)
                     }
                 )
+                // With no account left there is nothing here to manage
+                if (next == null) navigator.navigateUp()
             },
             confirmText = stringResource(id = R.string.title_exit_account),
+            destructive = true,
+            title = {
+                Text(text = stringResource(id = R.string.title_dialog_exit_account, state.account?.nameShow ?: state.account?.name.orEmpty()))
+            },
         ) {
-            Text(text = stringResource(id = R.string.message_exit_account, state.account?.nameShow ?: state.account?.name.orEmpty()))
+            Text(text = stringResource(id = R.string.message_exit_account))
         }
     }
 

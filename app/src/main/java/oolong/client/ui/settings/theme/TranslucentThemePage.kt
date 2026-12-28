@@ -155,7 +155,16 @@ fun TranslucentThemePage(
     }
     val darkText = wallpaper.darkText(lightness)
 
-    val pickImage = rememberWallpaperPicker(source) { sourceVersion++ }
+    // With no picture yet there is nothing to do here but pick one, so it starts with that; and with
+    // none picked, there is nothing to stay for
+    val pickImage = rememberWallpaperPicker(source, onLeft = { if (sourceVersion == 0) navigator.navigateUp() }) { sourceVersion++ }
+    var asked by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (sourceVersion == 0 && !asked) {
+            asked = true
+            pickImage()
+        }
+    }
 
     // Status bar icons follow the preview's text colour while the page is open
     val systemUiController = rememberSystemUiController()
@@ -176,7 +185,7 @@ fun TranslucentThemePage(
                 ) {
                     BackNavigationIcon(onBackPressed = { navigator.navigateUp() })
                     Text(
-                        text = stringResource(id = R.string.title_theme_translucent),
+                        text = stringResource(id = R.string.title_wallpaper_settings),
                         color = ExtendedTheme.colors.text,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
@@ -516,15 +525,15 @@ private fun ApplyButton(applying: Boolean, onClick: () -> Unit) {
 }
 
 /**
- * Picks an image and crops it to the screen's shape into [output], then calls [onPicked].
+ * Picks an image and crops it to the screen's shape into [output], then calls [onPicked], or [onLeft] if none was.
  * Returns what starts it.
  */
 @Composable
-private fun rememberWallpaperPicker(output: File, onPicked: () -> Unit): () -> Unit {
+private fun rememberWallpaperPicker(output: File, onLeft: () -> Unit, onPicked: () -> Unit): () -> Unit {
     val context = LocalContext.current
     val editor = LocalImageEditor.current
     val pickLauncher = rememberLauncherForActivityResult(PickMediasContract) { uris ->
-        val picked = uris.firstOrNull() ?: return@rememberLauncherForActivityResult
+        val picked = uris.firstOrNull() ?: return@rememberLauncherForActivityResult onLeft()
         val metrics = context.resources.displayMetrics
         val request = CropRequest(
             source = picked,
@@ -533,7 +542,7 @@ private fun rememberWallpaperPicker(output: File, onPicked: () -> Unit): () -> U
             maxWidth = metrics.widthPixels,
             quality = 95,
         )
-        editor?.open(request) { written -> if (written) onPicked() }
+        editor?.open(request) { written -> if (written) onPicked() else onLeft() }
     }
     return { pickLauncher.launch(1) }
 }

@@ -24,7 +24,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.ProvideTextStyle
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,6 +47,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -97,6 +101,16 @@ fun UpdatePage(
     viewModel: UpdateViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // Downloaded while watched, it goes on to install; the system still asks before it does
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var downloading by remember { mutableStateOf(false) }
+    LaunchedEffect(state.download) {
+        val download = state.download
+        if (download is UpdateDownload.Ready && downloading && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            viewModel.install(download)
+        }
+        downloading = download is UpdateDownload.Running
+    }
     val scroll = rememberScrollState()
 
     GlassScaffold(
@@ -154,9 +168,15 @@ fun UpdatePage(
                     }
                 }
                 val busy = state.download is UpdateDownload.Running || state.download is UpdateDownload.Ready
-                Reveal(offered?.takeIf { !it.required && !busy }) { skipped ->
-                    TextButton(onClick = { viewModel.skip(skipped) }, color = ExtendedTheme.colors.textSecondary) {
-                        Text(text = stringResource(id = R.string.update_skip), style = TextStyles.caption)
+                Reveal(offered?.takeIf { !it.required && !busy }) { release ->
+                    // Skipped, it takes it back
+                    TextButton(
+                        onClick = { if (state.skipped) viewModel.unskip() else viewModel.skip(release) },
+                        color = ExtendedTheme.colors.textSecondary,
+                    ) {
+                        Refocus(targetState = state.skipped) {
+                            Text(text = stringResource(id = if (it) R.string.update_unskip else R.string.update_skip), style = TextStyles.caption)
+                        }
                     }
                 }
                 Settings(state, onAutoCheck = viewModel::setAutoCheck, onChannel = viewModel::setChannel)

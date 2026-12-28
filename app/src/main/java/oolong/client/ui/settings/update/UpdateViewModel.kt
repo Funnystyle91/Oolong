@@ -22,6 +22,8 @@ data class UpdateState(
     val autoCheck: Boolean = true,
     val channel: UpdateChannel = UpdateChannel.default,
     val installing: Boolean = false,
+    /** Whether the user skipped the release offered. */
+    val skipped: Boolean = false,
     /** What changed in the version installed, by language. */
     val installedNotes: Map<String, Map<String, List<String>>> = emptyMap(),
 ) {
@@ -43,8 +45,9 @@ class UpdateViewModel @Inject constructor(
         repository.channel,
         repository.installing,
     ) { check, download, autoCheck, channel, installing ->
-        UpdateState(check, download, autoCheck, channel, installing, installedNotes)
+        UpdateState(check, download, autoCheck, channel, installing, installedNotes = installedNotes)
     }
+        .combine(repository.skipped) { state, skipped -> state.copy(skipped = state.offered?.versionCode == skipped) }
         .stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(5_000),
@@ -69,6 +72,10 @@ class UpdateViewModel @Inject constructor(
 
     fun skip(release: Release) {
         viewModelScope.launch { repository.skip(release) }
+    }
+
+    fun unskip() {
+        viewModelScope.launch { repository.unskip() }
     }
 
     fun setAutoCheck(enabled: Boolean) {

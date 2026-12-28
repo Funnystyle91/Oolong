@@ -83,6 +83,8 @@ class SettingsGroup<S>(
     val items: List<SettingsItem<S>>,
     /** Whether the group, its header and its notes exist here at all, as a row's [SettingsRow.available]. */
     val available: Availability = Availability.Always,
+    /** Whether the whole group shows now, as when it only matters while another setting is on; search ignores it, as a row's [SettingsRow.shown]. */
+    val shown: (@Composable S.() -> Boolean)? = null,
 )
 
 /** What a group holds: rows, and notes under them. */
@@ -123,11 +125,20 @@ annotation class SettingsDsl
 class SettingsScope<S> internal constructor() {
     internal val groups = mutableListOf<SettingsGroup<S>>()
 
-    fun group(@StringRes title: Int, available: Availability = Availability.Always, rows: GroupScope<S>.() -> Unit) =
-        group(SettingsHeader.Title(title), available, rows)
+    fun group(
+        @StringRes title: Int,
+        available: Availability = Availability.Always,
+        shown: (@Composable S.() -> Boolean)? = null,
+        rows: GroupScope<S>.() -> Unit,
+    ) = group(SettingsHeader.Title(title), available, shown, rows)
 
-    fun group(header: SettingsHeader<S>, available: Availability = Availability.Always, rows: GroupScope<S>.() -> Unit) {
-        groups += SettingsGroup(header, GroupScope<S>().apply(rows).items, available)
+    fun group(
+        header: SettingsHeader<S>,
+        available: Availability = Availability.Always,
+        shown: (@Composable S.() -> Boolean)? = null,
+        rows: GroupScope<S>.() -> Unit,
+    ) {
+        groups += SettingsGroup(header, GroupScope<S>().apply(rows).items, available, shown)
     }
 
     /** Rows with no header or gap, for a page too short to group. */

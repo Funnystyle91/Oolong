@@ -94,6 +94,7 @@ fun CrashLogsPage(
             cleared++
         },
         confirmText = stringResource(id = R.string.button_clear),
+        destructive = true,
         title = { Text(text = stringResource(id = R.string.title_dialog_clear_crash_logs)) },
     )
     GlassScaffold(

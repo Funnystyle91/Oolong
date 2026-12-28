@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import oolong.client.R
 import oolong.client.arch.Actions
 import oolong.client.arch.LoadStatus
@@ -89,13 +90,30 @@ class BlackListViewModel @Inject constructor(
 
     fun loadMore() = users.loadMore()
 
-    /** Lifts every bar on [blacked] and takes them off the list. */
+    /** Lifts every bar on [blacked] and takes them off the list, and offers to put them back. */
     fun remove(blacked: BlackedUser) = actions.launch("remove-${blacked.user.id}") {
+        val place = users.state.value.items.indexOfFirst { it.user.id == blacked.user.id }
+        if (place < 0) return@launch
         _leaving.update { it + blacked.user.id }
         runCatching { repository.setBlack(blacked.user.id, BlackSettings(follow = false, interact = false, chat = false)) }
-            .onSuccess { users.update { list -> list.filterNot { it.user.id == blacked.user.id } } }
+            .onSuccess {
+                users.update { list -> list.filterNot { it.user.id == blacked.user.id } }
+                viewModelScope.launch {
+                    if (messages.ask(R.string.toast_black_removed, R.string.button_undo)) putBack(blacked, place)
+                }
+            }
             .onFailure { messages.showError(R.string.toast_remove_black_failed, it) }
         _leaving.update { it - blacked.user.id }
+    }
+
+    private suspend fun putBack(blacked: BlackedUser, place: Int) {
+        runCatching { repository.setBlack(blacked.user.id, blacked.settings) }
+            .onSuccess {
+                users.update { list ->
+                    if (list.any { it.user.id == blacked.user.id }) list else list.toMutableList().apply { add(place.coerceAtMost(size), blacked) }
+                }
+            }
+            .onFailure { messages.showError(R.string.toast_black_save_failed, it) }
     }
 }
 

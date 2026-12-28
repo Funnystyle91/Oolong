@@ -85,14 +85,13 @@ import oolong.client.ui.settings.components.prefs.PrefsChevron
 import oolong.client.ui.settings.components.prefs.PrefsChoiceValue
 import oolong.client.ui.settings.components.prefs.PrefsScreen
 import oolong.client.ui.settings.components.prefs.widgets.TextPref
+import oolong.client.util.toastShort
 import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.PressFeedback
 import oolong.core.designsystem.theme.pressScale
 
 /** What may be cleared or deleted, waiting on the user's word. */
 private sealed interface Asked {
-    data object ClearCache : Asked
-
     data object ClearMessagePictures : Asked
 
     data object ClearChats : Asked
@@ -131,6 +130,20 @@ fun StoragePage(
     var asked by remember { mutableStateOf<Asked?>(null) }
     val dialog = rememberDialogState()
     AskedDialog(asked, dialog, files, messages) { cleared++ }
+    val scope = rememberCoroutineScope()
+    var clearing by remember { mutableStateOf(false) }
+
+    // Not asked first: what goes is loaded again when it is needed
+    fun clearCache() {
+        if (clearing) return
+        clearing = true
+        scope.launch {
+            AppStorage.clearCache(context)
+            cleared++
+            clearing = false
+            context.toastShort(R.string.toast_cache_cleared)
+        }
+    }
     fun ask(what: Asked) {
         asked = what
         dialog.show()
@@ -159,9 +172,9 @@ fun StoragePage(
                 header = {
                     Header(
                         title = stringResource(R.string.storage_group_cache),
-                        action = stringResource(R.string.storage_clear_cache),
+                        action = stringResource(if (clearing) R.string.storage_clearing else R.string.storage_clear_cache),
                         actionShown = now.cache > 0,
-                        onAction = { ask(Asked.ClearCache) },
+                        onAction = ::clearCache,
                     )
                 },
             ) {
@@ -224,7 +237,7 @@ fun StoragePage(
                     val clearChats = stringResource(R.string.storage_clear_chats)
                     val actions = buildList {
                         if (now.messagePictures > 0) add(ContextMenuItem(Symbols.Image, clearPictures) { ask(Asked.ClearMessagePictures) })
-                        if (now.messages > 0) add(ContextMenuItem(Symbols.Delete, clearChats) { ask(Asked.ClearChats) })
+                        if (now.messages > 0) add(ContextMenuItem(Symbols.Delete, clearChats, destructive = true) { ask(Asked.ClearChats) })
                     }
                     val menu = rememberMenuTriggerState()
                     Box(modifier = if (actions.isEmpty()) Modifier else Modifier.clickMenu(items = { actions }, state = menu)) {
@@ -275,10 +288,6 @@ private fun AskedDialog(asked: Asked?, dialog: DialogState, files: AutoMaskFiles
         dialogState = dialog,
         onConfirm = {
             when (what) {
-                Asked.ClearCache -> scope.launch {
-                    AppStorage.clearCache(context)
-                    done()
-                }
                 Asked.ClearMessagePictures -> scope.launch {
                     messages.clearPictures()
                     done()
@@ -297,15 +306,15 @@ private fun AskedDialog(asked: Asked?, dialog: DialogState, files: AutoMaskFiles
         },
         confirmText = stringResource(
             when (what) {
-                Asked.ClearCache, Asked.ClearMessagePictures, Asked.ClearChats, Asked.ClearAll -> R.string.button_clear
+                Asked.ClearMessagePictures, Asked.ClearChats, Asked.ClearAll -> R.string.button_clear
                 is Asked.Download -> R.string.storage_download
                 is Asked.Delete -> R.string.storage_delete
             },
         ),
+        destructive = what !is Asked.Download,
         title = {
             Text(
                 when (what) {
-                    Asked.ClearCache -> stringResource(R.string.storage_clear_cache_confirm)
                     Asked.ClearMessagePictures -> stringResource(R.string.storage_clear_message_pictures_confirm)
                     Asked.ClearChats -> stringResource(R.string.storage_clear_chats_confirm)
                     is Asked.Download -> stringResource(R.string.storage_download_confirm, name)
@@ -317,7 +326,6 @@ private fun AskedDialog(asked: Asked?, dialog: DialogState, files: AutoMaskFiles
     ) {
         Text(
             when (what) {
-                Asked.ClearCache -> stringResource(R.string.storage_clear_cache_note)
                 Asked.ClearMessagePictures -> stringResource(R.string.storage_clear_message_pictures_note)
                 Asked.ClearChats -> stringResource(R.string.storage_clear_chats_note)
                 is Asked.Download -> {
@@ -360,7 +368,9 @@ private fun AbilityPref(files: AutoMaskFiles, ability: Ability, state: AutoMaskD
             Refocus(targetState = state to value, contentKey = { it.first::class }, contentAlignment = Alignment.CenterEnd) { (now, text) ->
                 when (now) {
                     AutoMaskDownload.Ready -> Action(text, stringResource(R.string.storage_delete)) { ask(Asked.Delete(ability)) }
-                    is AutoMaskDownload.Missing, is AutoMaskDownload.Failed -> Action(text, stringResource(R.string.storage_download)) { ask(Asked.Download(ability)) }
+                    // Agreed to before, it needn't be asked again
+                    is AutoMaskDownload.Failed -> Action(text, stringResource(R.string.button_retry)) { files.start(ability) }
+                    is AutoMaskDownload.Missing -> Action(text, stringResource(R.string.storage_download)) { ask(Asked.Download(ability)) }
                     // Counts in place
                     is AutoMaskDownload.Running -> Text(
                         text = text,

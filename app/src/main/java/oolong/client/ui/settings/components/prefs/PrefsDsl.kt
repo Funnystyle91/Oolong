@@ -35,6 +35,12 @@ interface PrefsScope {
      */
     fun prefsGroup(header: @Composable PrefsScope.() -> Unit, items: PrefsScope.() -> Unit)
 
+    /**
+     * Adds what [items] adds, all of it showing only while [shown]: a group's header, gap and notes
+     * open and close along with its settings, which say by themselves whether they show.
+     */
+    fun prefsShownWhile(shown: Boolean, key: Any, items: PrefsScope.() -> Unit)
+
     /** Adds a note under the settings before it, outside their block, for what their titles cannot say. */
     fun prefsFooter(text: @Composable () -> String)
 }
@@ -61,9 +67,26 @@ internal class PrefsScopeImpl : PrefsScope {
         )
     }
 
+    /** What the headers, gaps and notes added now are known by, and whether they show; null where they always do. */
+    private var condition: Pair<Any, Boolean>? = null
+
+    override fun prefsShownWhile(shown: Boolean, key: Any, items: PrefsScope.() -> Unit) {
+        val outer = condition
+        condition = key to shown
+        items()
+        condition = outer
+    }
+
     /** Adds a group's header or the space after it, which are not settings themselves. */
     private fun addChrome(content: @Composable () -> Unit) {
-        _prefsItems.add(PrefsItem(content = { content }, isSetting = false))
+        _prefsItems.add(
+            PrefsItem(
+                content = { content },
+                isSetting = false,
+                key = condition?.let { it.first to prefsItems.size },
+                shown = condition?.second ?: true,
+            )
+        )
     }
 
     override fun prefsGroup(title: String, items: PrefsScope.() -> Unit) {
@@ -121,9 +144,9 @@ internal class PrefsItem(
     val content: PrefsScope.(index: Int) -> @Composable () -> Unit,
     /** Whether it is a setting, which [PrefsScreen] sets in its group's block, rather than a header or a gap. */
     val isSetting: Boolean,
-    /** What the setting is known by in composition; its place in the list when null. */
+    /** What it is known by in composition; its place in the list when null. */
     val key: Any? = null,
-    /** Whether the setting shows now; one that doesn't is closed, or closing. */
+    /** Whether it shows now; one that doesn't is closed, or closing. */
     val shown: Boolean = true,
 )
 
