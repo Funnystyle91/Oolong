@@ -143,6 +143,7 @@ fun ErrorRecordPage(
     val scope = rememberCoroutineScope()
     // Offered for a release build's record not yet sent; gone once it is
     var sendable by remember(key.id) { mutableStateOf(false) }
+    var sending by remember(key.id) { mutableStateOf(false) }
     LaunchedEffect(key.id) {
         sendable = withContext(Dispatchers.IO) { ErrorRecords.canSend(context, key.id) && !ErrorRecords.isSent(context, key.id) }
     }
@@ -155,18 +156,13 @@ fun ErrorRecordPage(
                 actions = {
                     val record = text
                     if (record != null) {
-                        if (sendable) {
-                            IconButton(
-                                onClick = {
-                                    sendable = false
-                                    scope.launch {
-                                        val sent = withContext(Dispatchers.IO) { ErrorRecords.send(context, key.id) }
-                                        if (!sent) sendable = true
-                                        context.toastShort(if (sent) R.string.toast_crash_log_sent else R.string.toast_error_send_failed)
-                                    }
-                                },
-                            ) {
-                                Icon(Symbols.Send, contentDescription = stringResource(id = R.string.title_send_crash_log))
+                        SendAction(shown = sendable, sending = sending) {
+                            sending = true
+                            scope.launch {
+                                val sent = withContext(Dispatchers.IO) { ErrorRecords.send(context, key.id) }
+                                sending = false
+                                sendable = !sent
+                                context.toastShort(if (sent) R.string.toast_crash_log_sent else R.string.toast_error_send_failed)
                             }
                         }
                         IconButton(onClick = { TiebaUtil.copyText(context, record) }) {

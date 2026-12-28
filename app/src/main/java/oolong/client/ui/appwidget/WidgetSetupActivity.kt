@@ -8,6 +8,7 @@ import android.widget.FrameLayout
 import android.widget.RemoteViews
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -85,15 +86,18 @@ import oolong.client.ui.appwidget.ForumHotWidget.Companion.toShows
 import oolong.client.ui.designsystem.Avatar
 import oolong.client.ui.designsystem.BackNavigationIcon
 import oolong.client.ui.designsystem.Button
+import oolong.client.ui.designsystem.ChoiceMark
 import oolong.client.ui.designsystem.GlassScaffold
 import oolong.client.ui.designsystem.GlassTopBar
 import oolong.client.ui.designsystem.GlassTopBarTitle
 import oolong.client.ui.designsystem.SegmentedControl
 import oolong.client.ui.designsystem.maskTo
+import oolong.client.ui.designsystem.motionItem
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.Symbols
 import oolong.client.util.StringUtil.getShortNumString
 import oolong.core.designsystem.theme.Corners
+import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.Radius
 import oolong.core.designsystem.theme.SmoothCornerShape
 import oolong.core.designsystem.theme.Spacing
@@ -185,10 +189,12 @@ class WidgetSetupActivity : AppCompatActivity() {
         var query by rememberSaveable { mutableStateOf("") }
         var followed by remember { mutableStateOf<List<Choice>>(emptyList()) }
         var visited by remember { mutableStateOf<List<Choice>>(emptyList()) }
+        var initial by rememberSaveable { mutableStateOf<String?>(null) }
         LaunchedEffect(Unit) {
             val state = state()
             state[ForumHotWidget.ForumNameKey]?.let {
                 if (name == null) name = it
+                initial = it
                 editing = true
             }
             state[ForumHotWidget.ShowsKey]?.let { shows = it }
@@ -213,9 +219,12 @@ class WidgetSetupActivity : AppCompatActivity() {
         val choices = run {
             val keyword = query.trim().removeSuffix("吧")
             if (keyword.isEmpty()) {
-                // The one chosen first, then the followed forums, then those only visited
-                val chosen = name?.let { chosen -> (followed + visited).firstOrNull { it.name == chosen } ?: Choice(chosen, "") }
-                (listOfNotNull(chosen) + followed + visited).distinctBy { it.name }
+                // The followed forums, then those only visited; before them the one chosen as the
+                // page opened, or found by searching. Choosing one of the list leaves it in place
+                val known = followed + visited
+                val first = name?.takeIf { it == initial || known.none { choice -> choice.name == it } } ?: initial
+                val chosen = first?.let { chosen -> known.firstOrNull { it.name == chosen } ?: Choice(chosen, "") }
+                (listOfNotNull(chosen) + known).distinctBy { it.name }
             } else {
                 // The followed forums whose names match first, as they are the likely ones
                 (followed.filter { it.name.contains(keyword, ignoreCase = true) } + found).distinctBy { it.name }
@@ -279,7 +288,7 @@ class WidgetSetupActivity : AppCompatActivity() {
                 }
             }
             itemsIndexed(choices, key = { _, it -> it.name }) { index, choice ->
-                Card(first = false, last = index == choices.lastIndex) {
+                Card(first = false, last = index == choices.lastIndex, modifier = Modifier.motionItem(this)) {
                     ForumRow(choice, chosen = choice.name == name) { name = choice.name }
                 }
             }
@@ -393,7 +402,9 @@ class WidgetSetupActivity : AppCompatActivity() {
         val views by produceState<RemoteViews?>(null, size, *keys) {
             value = runCatching { GlanceRemoteViews().compose(context, size) { content() }.remoteViews }.getOrNull()
         }
-        Box(modifier = Modifier.size(size)) {
+        // Another size grows or shrinks to it, the views laid out along with it
+        val width by animateDpAsState(size.width, Motion.settle(), label = "widgetWidth")
+        Box(modifier = Modifier.size(width, size.height)) {
             AndroidView(
                 factory = { FrameLayout(it) },
                 update = { frame ->
@@ -429,10 +440,10 @@ class WidgetSetupActivity : AppCompatActivity() {
 
     /** One stretch of a card: cards are made of their items, rounded at the first and last. */
     @Composable
-    private fun Card(first: Boolean, last: Boolean, content: @Composable () -> Unit) {
+    private fun Card(first: Boolean, last: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
         val shape = SmoothCornerShape(Radius.md, top = first, bottom = last)
         Box(
-            modifier = Modifier
+            modifier = modifier
                 .padding(horizontal = 16.dp)
                 .background(ExtendedTheme.colors.chip, shape)
                 .then(if (first || last) Modifier.maskTo(shape) else Modifier)
@@ -504,7 +515,7 @@ class WidgetSetupActivity : AppCompatActivity() {
                 )
             }
             Box(modifier = Modifier.size(22.dp), contentAlignment = Alignment.Center) {
-                if (chosen) {
+                ChoiceMark(chosen) {
                     Box(modifier = Modifier.size(22.dp).background(colors.accent, CircleShape), contentAlignment = Alignment.Center) {
                         Icon(Symbols.Check, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(16.dp))
                     }
@@ -529,12 +540,14 @@ class WidgetSetupActivity : AppCompatActivity() {
                 Text(text = note, style = TextStyles.caption, color = colors.textSecondary)
             }
             Box(
-                modifier = Modifier
-                    .size(22.dp)
-                    .then(if (selected) Modifier.background(colors.accent, CircleShape) else Modifier.border(2.dp, colors.textSecondary.copy(alpha = 0.5f), CircleShape)),
+                modifier = Modifier.size(22.dp).border(2.dp, colors.textSecondary.copy(alpha = 0.5f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                if (selected) Box(modifier = Modifier.size(8.dp).background(colors.onAccent, CircleShape))
+                ChoiceMark(selected) {
+                    Box(modifier = Modifier.size(22.dp).background(colors.accent, CircleShape), contentAlignment = Alignment.Center) {
+                        Box(modifier = Modifier.size(8.dp).background(colors.onAccent, CircleShape))
+                    }
+                }
             }
         }
     }

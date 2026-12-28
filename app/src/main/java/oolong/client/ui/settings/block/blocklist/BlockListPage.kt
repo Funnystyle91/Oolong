@@ -25,11 +25,13 @@ import androidx.compose.material.SwipeToDismiss
 import androidx.compose.material.Text
 import androidx.compose.material.rememberDismissState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -68,9 +70,11 @@ import oolong.client.ui.designsystem.GlassTopBarTitle
 import oolong.client.ui.designsystem.IconButton
 import oolong.client.ui.designsystem.MyLazyColumn
 import oolong.client.ui.designsystem.SegmentedControl
+import oolong.client.ui.designsystem.ThresholdHaptics
 import oolong.client.ui.designsystem.maskTo
 import oolong.client.ui.designsystem.motionItem
 import oolong.client.ui.designsystem.rememberDialogState
+import oolong.client.ui.designsystem.rememberHaptics
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.Symbols
 import oolong.client.ui.settings.block.LocalBlockShortcuts
@@ -191,6 +195,12 @@ fun BlockListScreen(
                         it == DismissValue.DismissedToStart
                     },
                 )
+                // Felt where letting go starts to delete it, and where it stops doing so
+                val haptics = rememberHaptics()
+                LaunchedEffect(dismissState, haptics) {
+                    val feel = ThresholdHaptics(haptics)
+                    snapshotFlow { dismissState.targetValue == DismissValue.DismissedToStart }.collect(feel::update)
+                }
                 val shape = when {
                     shown.size == 1 -> Corners.md
                     index == 0 -> SmoothCornerShape(Radius.md, bottom = false)

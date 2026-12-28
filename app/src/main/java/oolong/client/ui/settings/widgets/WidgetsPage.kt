@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.ExperimentalMaterialApi
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
@@ -22,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -58,6 +61,7 @@ import oolong.client.ui.settings.components.prefs.GroupHeader
 import oolong.client.ui.settings.components.prefs.PrefsScreen
 import oolong.client.ui.settings.components.prefs.widgets.TextPref
 import oolong.core.designsystem.theme.Corners
+import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.TextStyles
 
 /**
@@ -74,7 +78,7 @@ fun WidgetsPage(navigator: Navigator = LocalNavigator.current) {
         shows++
         onPauseOrDispose {}
     }
-    val placed by produceState(emptyList<Placed>(), shows) { value = placedWidgets(context) }
+    val placed by produceState<List<Placed>?>(null, shows) { value = placedWidgets(context) }
     val canPin = remember { WidgetPins.supported(context) }
     val homeScreen = rememberHomeScreenPermission()
     GlassScaffold(
@@ -87,7 +91,12 @@ fun WidgetsPage(navigator: Navigator = LocalNavigator.current) {
             )
         },
     ) { padding ->
-        PrefsScreen(dividerThickness = 0.dp, contentPadding = padding) {
+        // Which are placed takes a moment to find out; the page then fades in whole, rather than
+        // the placed ones pushing the rest down
+        val shown = remember { Animatable(0f, Motion.ProgressThreshold) }
+        LaunchedEffect(placed != null) { if (placed != null) shown.animateTo(1f, Motion.fadeIn()) }
+        val placed = placed ?: return@GlassScaffold
+        PrefsScreen(dividerThickness = 0.dp, contentPadding = padding, modifier = Modifier.graphicsLayer { alpha = shown.value }) {
             if (placed.isNotEmpty()) {
                 prefsGroup(header = { GroupHeader(stringResource(R.string.widgets_placed)) }) {
                     placed.forEach { widget ->

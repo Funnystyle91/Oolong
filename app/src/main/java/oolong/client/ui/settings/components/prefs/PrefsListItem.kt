@@ -113,7 +113,7 @@ fun PrefsLinkValue(text: String) {
 fun PrefsExternal(text: String? = null) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (text != null) {
-            Text(text = text, maxLines = 1)
+            Refocus(targetState = text, contentAlignment = Alignment.CenterEnd) { Text(text = it, maxLines = 1) }
             Spacer(modifier = Modifier.width(6.dp))
         }
         Icon(

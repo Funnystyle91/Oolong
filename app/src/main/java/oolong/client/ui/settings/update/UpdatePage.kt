@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -194,12 +195,12 @@ private fun Hero(lens: MarkLens, state: UpdateState) {
                 stringResource(id = R.string.update_status_latest)
             }
         }
-        Refocus(targetState = status, modifier = Modifier.padding(top = 12.dp).heightIn(min = 20.dp)) {
+        Refocus(targetState = status to (state.offered != null), modifier = Modifier.padding(top = 12.dp).heightIn(min = 20.dp)) { (text, offered) ->
             Text(
-                text = it,
+                text = text,
                 style = TextStyles.caption.copy(
-                    color = if (state.offered != null) colors.emphasis else colors.textSecondary,
-                    fontWeight = if (state.offered != null) FontWeight.Medium else FontWeight.Normal,
+                    color = if (offered) colors.emphasis else colors.textSecondary,
+                    fontWeight = if (offered) FontWeight.Medium else FontWeight.Normal,
                 ),
             )
         }
@@ -299,7 +300,7 @@ private fun Settings(state: UpdateState, onAutoCheck: (Boolean) -> Unit, onChann
             }
         }
         // Android can't go back to an older version, so stable has nothing for a pre-release until it passes it
-        if (state.channel == UpdateChannel.Stable && InstalledIsPreRelease) {
+        Reveal(Unit.takeIf { state.channel == UpdateChannel.Stable && InstalledIsPreRelease }) {
             Text(
                 text = stringResource(id = R.string.update_channel_stable_note),
                 style = TextStyles.caption.copy(color = colors.textSecondary),
@@ -369,6 +370,9 @@ private fun Dock(
     }
 }
 
+/** How far the button steps back while there is nothing to press it for. */
+private const val WaitingAlpha = 0.6f
+
 /** What the button shows and does now. */
 private class ButtonFace(
     val text: String,
@@ -391,12 +395,15 @@ private fun ProgressButton(text: String, onClick: () -> Unit, progress: Float? =
     // all fill. The label refocuses when it says something else
     val fill by animateFloatAsState(progress ?: 1f, Motion.settle(Motion.ProgressThreshold), label = "updateFill")
     val labelState = text to labelKey
+    // Waiting for something, it steps back; downloading, the fill says so
+    val available by animateFloatAsState(if (enabled) 1f else WaitingAlpha, Motion.settle(Motion.ProgressThreshold), label = "updateAvailable")
     Box(
         modifier = Modifier
             .widthIn(max = 480.dp)
             .fillMaxWidth()
             .height(52.dp)
             .pressScale(interactionSource)
+            .graphicsLayer { alpha = available }
             .background(colors.emphasis.copy(alpha = 0.18f), SmoothCornerShape.Capsule)
             .clickable(
                 interactionSource = interactionSource,

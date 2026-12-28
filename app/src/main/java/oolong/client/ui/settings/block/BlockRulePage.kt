@@ -1,5 +1,6 @@
 package oolong.client.ui.settings.block
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.foundation.background
@@ -87,6 +88,8 @@ import oolong.client.ui.designsystem.GlassScaffold
 import oolong.client.ui.designsystem.GlassTopBar
 import oolong.client.ui.designsystem.GlassTopBarTitle
 import oolong.client.ui.designsystem.LocalContextMenus
+import oolong.client.ui.designsystem.Refocus
+import oolong.client.ui.designsystem.Reveal
 import oolong.client.ui.designsystem.Stepper
 import oolong.client.ui.designsystem.Switch
 import oolong.client.ui.designsystem.rememberDialogState
@@ -353,7 +356,7 @@ private fun ConditionRow(test: FlatCondition.Test, onChange: (FlatCondition.Test
             is Condition.ForumName -> condition.pattern
             else -> null
         }
-        if (pattern != null && !pattern.isValid) {
+        Reveal(Unit.takeIf { pattern != null && !pattern.isValid }) {
             Text(
                 text = stringResource(id = R.string.rule_regex_invalid),
                 style = TextStyles.footnote,
@@ -443,7 +446,8 @@ private fun Pick(text: String, color: Color = ExtendedTheme.colors.text, onClick
             .clickable(interactionSource = null, indication = PressFeedback.overlay(Corners.sm)) { onClick(bounds) }
             .padding(horizontal = Spacing.xs),
     ) {
-        Text(text = text, style = TextStyles.bodyCompact, color = color, maxLines = 1)
+        val shown by animateColorAsState(color, Motion.snap(), label = "pick")
+        Refocus(targetState = text) { Text(text = it, style = TextStyles.bodyCompact, color = shown, maxLines = 1) }
         Icon(Symbols.UnfoldMore, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.padding(start = 2.dp).size(16.dp))
     }
 }
@@ -615,16 +619,18 @@ private fun AddCondition(onAdd: (ConditionField) -> Unit) {
     val menus = LocalContextMenus.current
     var bounds by remember { mutableStateOf(Rect.Zero) }
     val items = fieldMenuItems(selected = null, onPick = onAdd)
+    val press = remember { MutableInteractionSource() }
     // A secondary button
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .padding(horizontal = Spacing.md)
             .padding(top = Spacing.sm)
+            .onGloballyPositioned { bounds = it.boundsInWindow() }
+            .pressScale(press)
             .heightIn(min = 36.dp)
             .background(colors.chip, Corners.full)
-            .onGloballyPositioned { bounds = it.boundsInWindow() }
-            .clickable(interactionSource = null, indication = PressFeedback.overlay(Corners.full)) {
+            .clickable(interactionSource = press, indication = PressFeedback.overlay(Corners.full)) {
                 // Out of the whole button, which keeps its icon
                 menus?.show(items = items, anchor = bounds)
             }

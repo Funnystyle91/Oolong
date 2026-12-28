@@ -3,6 +3,11 @@ package oolong.client.ui.settings.crash
 import android.content.Context
 import android.content.Intent
 import android.text.format.DateFormat
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -12,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.ExperimentalMaterialApi
@@ -53,6 +59,8 @@ import oolong.client.ui.designsystem.GlassTopBar
 import oolong.client.ui.designsystem.GlassTopBarTitle
 import oolong.client.ui.designsystem.IconButton
 import oolong.client.ui.designsystem.MyLazyColumn
+import oolong.client.ui.designsystem.Refocus
+import oolong.client.ui.designsystem.WavyLoader
 import oolong.client.ui.designsystem.rememberDialogState
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.Symbols
@@ -61,6 +69,7 @@ import oolong.client.ui.settings.components.prefs.widgets.TextPref
 import oolong.client.util.TiebaUtil
 import oolong.client.util.toastShort
 import oolong.core.designsystem.theme.Corners
+import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.Spacing
 import oolong.core.designsystem.theme.TextStyles
 import java.text.SimpleDateFormat
@@ -155,6 +164,7 @@ fun CrashLogPage(
     val scope = rememberCoroutineScope()
     // Offered for a release build's record not yet sent; gone once it is
     var sendable by remember(key.id) { mutableStateOf(false) }
+    var sending by remember(key.id) { mutableStateOf(false) }
     LaunchedEffect(entry) {
         sendable = entry != null && withContext(Dispatchers.IO) { CrashReports.canSend(context, entry) && !CrashReports.isSent(context, entry) }
     }
@@ -167,17 +177,13 @@ fun CrashLogPage(
                 actions = {
                     val record = text
                     if (record != null) {
-                        if (sendable && entry != null) {
-                            IconButton(
-                                onClick = {
-                                    sendable = false
-                                    scope.launch {
-                                        val sent = withContext(Dispatchers.IO) { CrashReports.send(context, entry) }
-                                        context.toastShort(if (sent) R.string.toast_crash_log_sent else R.string.toast_crash_log_send_failed)
-                                    }
-                                },
-                            ) {
-                                Icon(Symbols.Send, contentDescription = stringResource(id = R.string.title_send_crash_log))
+                        SendAction(shown = sendable && entry != null, sending = sending) {
+                            sending = true
+                            scope.launch {
+                                val sent = withContext(Dispatchers.IO) { entry != null && CrashReports.send(context, entry) }
+                                sending = false
+                                sendable = !sent
+                                context.toastShort(if (sent) R.string.toast_crash_log_sent else R.string.toast_crash_log_send_failed)
                             }
                         }
                         IconButton(onClick = { TiebaUtil.copyText(context, record) }) {
@@ -192,6 +198,26 @@ fun CrashLogPage(
         },
     ) { padding ->
         RecordText(record = text ?: return@GlassScaffold, padding = padding)
+    }
+}
+
+/** Sends the record [shown] by a page's bar: waits in place while [sending], and closes up once there is nothing to send. */
+@Composable
+internal fun SendAction(shown: Boolean, sending: Boolean, onSend: () -> Unit) {
+    AnimatedVisibility(
+        visible = shown,
+        enter = fadeIn(Motion.fadeIn()) + expandHorizontally(Motion.settle()),
+        exit = fadeOut(Motion.fadeOut()) + shrinkHorizontally(Motion.dismiss()),
+    ) {
+        IconButton(onClick = onSend, enabled = !sending) {
+            Refocus(targetState = sending) {
+                if (it) {
+                    WavyLoader(modifier = Modifier.size(24.dp))
+                } else {
+                    Icon(Symbols.Send, contentDescription = stringResource(id = R.string.title_send_crash_log))
+                }
+            }
+        }
     }
 }
 

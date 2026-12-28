@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
@@ -18,6 +19,7 @@ import androidx.datastore.preferences.core.edit
 import oolong.client.data.settings.Setting
 import oolong.client.data.settings.rememberSettings
 import oolong.client.data.settings.settingAsState
+import oolong.client.ui.designsystem.Refocus
 import oolong.client.ui.designsystem.TimePickerDialog
 import oolong.client.ui.designsystem.rememberDialogState
 import oolong.client.ui.designsystem.theme.ExtendedTheme
@@ -71,7 +73,7 @@ fun TimePickerPerf(
         modifier = modifier,
         summary = summary(value),
         textColor = textColor,
-        trailingContent = { Text(text = value) },
+        trailingContent = { Refocus(targetState = value, contentAlignment = Alignment.CenterEnd) { Text(text = it) } },
         enabled = enabled,
         leadingIcon = leadingIcon,
         onClick = { if (enabled) dialogState.show() },

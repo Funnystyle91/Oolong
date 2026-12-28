@@ -45,6 +45,7 @@ import oolong.client.ui.designsystem.spinningArc
 import oolong.client.ui.designsystem.temporarySurface
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.wavePhase
+import oolong.core.designsystem.theme.LocalReduceMotion
 import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.SmoothCornerShape
 import oolong.core.designsystem.theme.TextStyles
@@ -90,9 +91,10 @@ internal fun LoginCard(
     // A failure shakes it once, side to side
     val shake = remember { Animatable(0f) }
     val shakeVelocity = with(LocalDensity.current) { ShakeVelocity.toPx() }
+    val reduced = LocalReduceMotion.current
     LaunchedEffect(last) {
         // From where it stands, thrown sideways and swinging back, rather than jumping aside first
-        if (last is LoginPhase.Failed) shake.animateTo(0f, Motion.pop(), initialVelocity = shakeVelocity)
+        if (last is LoginPhase.Failed && !reduced) shake.animateTo(0f, Motion.pop(), initialVelocity = shakeVelocity)
     }
     CardBody(
         modifier = modifier
@@ -192,6 +194,7 @@ private fun LoginRing(phase: LoginPhase) {
         if (closedEnough) avatarIn.animateTo(1f, Motion.settle(Motion.ProgressThreshold))
     }
     val color = ExtendedTheme.colors.accent
+    val reduced = LocalReduceMotion.current
     Box(
         modifier = Modifier
             .size(RingSize)
@@ -224,7 +227,7 @@ private fun LoginRing(phase: LoginPhase) {
             contentDescription = null,
             modifier = Modifier.graphicsLayer {
                 alpha = avatarIn.value
-                val s = 0.6f + 0.4f * avatarIn.value
+                val s = if (reduced) 1f else 0.6f + 0.4f * avatarIn.value
                 scaleX = s
                 scaleY = s
             },

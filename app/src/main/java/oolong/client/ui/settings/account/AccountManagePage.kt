@@ -27,6 +27,7 @@ import oolong.client.ui.components.LocalAccountActions
 import oolong.client.ui.components.LocalAllAccounts
 import oolong.client.ui.designsystem.Avatar
 import oolong.client.ui.designsystem.AvatarIcon
+import oolong.client.ui.designsystem.ChoiceMark
 import oolong.client.ui.designsystem.ConfirmDialog
 import oolong.client.ui.designsystem.DialogState
 import oolong.client.ui.designsystem.Sizes
@@ -156,10 +157,9 @@ private fun AccountRows(account: Account?, accounts: List<Account>, actions: Acc
                     Avatar(data = StringUtil.getAvatarUrl(item.portrait), size = Sizes.Small, contentDescription = null)
                 },
                 onClick = { if (!current) actions.switchTo(item.id) },
-                trailingContent = if (current) {
-                    { Icon(imageVector = Symbols.Check, contentDescription = null, tint = ExtendedTheme.colors.text, modifier = Modifier.size(20.dp)) }
-                } else {
-                    null
+                trailingContent = {
+                    // Moves from the account left to the one come to
+                    ChoiceMark(current) { Icon(imageVector = Symbols.Check, contentDescription = null, tint = ExtendedTheme.colors.text, modifier = Modifier.size(20.dp)) }
                 },
             )
         }

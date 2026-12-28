@@ -2,7 +2,6 @@ package oolong.client.ui.settings.about
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -16,6 +15,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -40,10 +41,12 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import dev.chrisbanes.haze.HazeState
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import oolong.client.R
 import oolong.client.ui.designsystem.isGlassAvailable
 import oolong.client.ui.designsystem.loupeLens
+import oolong.core.designsystem.theme.Motion
 import kotlin.math.roundToInt
 
 /**
@@ -78,6 +81,8 @@ fun AboutMark(lens: MarkLens, size: Dp, modifier: Modifier = Modifier) {
     val glass = painterResource(R.drawable.ic_mark_lens)
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    // On its way back into the mark, where another finger can take it again
+    val returning = remember { arrayOfNulls<Job>(1) }
     Canvas(
         modifier = modifier
             .size(size)
@@ -89,26 +94,33 @@ fun AboutMark(lens: MarkLens, size: Dp, modifier: Modifier = Modifier) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     val unit = this.size.width / 100f
-                    if (lens.lifted || (down.position - LensCenter * unit).getDistance() > LensRadius * unit * 1.2f) return@awaitEachGesture
+                    val back = returning[0]?.takeIf { it.isActive }
+                    if (lens.lifted && back == null) return@awaitEachGesture
+                    val from = if (back != null) lens.moved else Offset.Zero
+                    if ((down.position - LensCenter * unit - from).getDistance() > LensRadius * unit * 1.2f) return@awaitEachGesture
                     down.consume()
+                    back?.cancel()
                     lens.lifted = true
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     val grow = scope.launch {
-                        Animatable(lens.grown).animateTo(1f, LiftSpring) { lens.grown = value }
+                        Animatable(lens.grown).animateTo(1f, Motion.morph(Motion.ProgressThreshold)) { lens.grown = value }
                     }
+                    val tracker = VelocityTracker()
                     while (true) {
                         val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                        tracker.addPosition(change.uptimeMillis, change.position)
                         if (!change.pressed) break
                         change.consume()
-                        lens.moved = change.position - down.position
+                        lens.moved = from + change.position - down.position
                     }
+                    val velocity = tracker.calculateVelocity()
                     // Back into its place, shrinking on the way, and in the mark again once there
                     grow.cancel()
-                    scope.launch {
+                    returning[0] = scope.launch {
                         val shrink = launch {
-                            Animatable(lens.grown).animateTo(0f, returnSpring()) { lens.grown = value }
+                            Animatable(lens.grown).animateTo(0f, Motion.release()) { lens.grown = value }
                         }
-                        Animatable(lens.moved, Offset.VectorConverter).animateTo(Offset.Zero, returnSpring()) { lens.moved = value }
+                        Animatable(lens.moved, Offset.VectorConverter).animateTo(Offset.Zero, Motion.release(), Offset(velocity.x, velocity.y)) { lens.moved = value }
                         shrink.join()
                         lens.lifted = false
                         haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -202,5 +214,3 @@ internal val LensCenter = Offset(64.75f, 35.25f)
 internal const val LensRadius = 20f
 
 private val LiftedDiameter = 128.dp
-private val LiftSpring = spring<Float>(dampingRatio = 0.7f, stiffness = 400f)
-private fun <T> returnSpring() = spring<T>(dampingRatio = 0.6f, stiffness = 300f)
