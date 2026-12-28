@@ -29,6 +29,7 @@ import oolong.client.ui.components.buildChipInlineContent
 import oolong.client.ui.components.inlineContentSafe
 import oolong.client.ui.designsystem.Refocus
 import oolong.client.ui.designsystem.ToggleIcon
+import oolong.client.ui.designsystem.rememberToggle
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.Symbols
 import oolong.client.util.StringUtil.getShortNumString
@@ -68,7 +69,7 @@ fun PostAgreeBtn(
                 .clickable(
                     interactionSource = interaction,
                     indication = PressFeedback.overlay(Corners.xs),
-                    onClick = onClick,
+                    onClick = rememberToggle(hasAgreed, onClick),
                 )
                 .padding(horizontal = 8.dp, vertical = 4.dp),
         ) {

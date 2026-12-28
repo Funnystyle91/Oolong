@@ -6,6 +6,7 @@ import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.fadeOut
@@ -40,6 +41,7 @@ import androidx.compose.material.ProvideTextStyle
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -53,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
@@ -123,6 +126,8 @@ import oolong.client.ui.designsystem.ToggleIcon
 import oolong.client.ui.designsystem.condense
 import oolong.client.ui.designsystem.longPressMenu
 import oolong.client.ui.designsystem.rememberNumeralFontFamily
+import oolong.client.ui.designsystem.rememberToggle
+import oolong.client.ui.designsystem.roundPress
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.Symbols
 import oolong.client.ui.designsystem.trimToCharacters
@@ -137,6 +142,7 @@ import oolong.core.designsystem.theme.PressFeedback
 import oolong.core.designsystem.theme.SmoothCornerShape
 import oolong.core.designsystem.theme.TextStyles
 import oolong.core.designsystem.theme.pressScale
+import kotlin.math.roundToInt
 
 /** The column left of a floor that holds its author's avatar, floor number and rule. */
 private val Gutter = 52.dp
@@ -578,18 +584,21 @@ private fun TimelineSubPosts(
     val linkRow = replies?.loading == true || replies?.failed == true || remaining > 0
     val collapseOnLast = onCollapse != null && !linkRow && subPosts.lastOrNull()?.let { blocks[it.id] == null } == true
     val endsOnReply = !linkRow && (onCollapse == null || collapseOnLast)
+    // Those opened since the first shown make their room together, as one piece
+    val seen = remember { subPosts.mapTo(HashSet()) { it.id } }
     // A reply leaves the room between replies under it, as much as ends a floor
     Column(modifier = Modifier.padding(top = ToReplies)) {
         subPosts.forEach { subPost ->
             key(subPost.id) {
                 DisposableEffect(subPost.id) { onDispose { onGone(subPost.id) } }
+                val fresh = remember { seen.add(subPost.id) }
                 BlockableContent(
                     block = blocks[subPost.id],
                     tip = { reason, onShow ->
                         BlockTip(reason = reason, onShow = onShow, boxed = false, modifier = Modifier.padding(start = Gutter, end = 16.dp, bottom = 12.dp))
                     },
                 ) {
-                    Row(modifier = Modifier.onPlaced { onPlaced(subPost.id, it) }) {
+                    Row(modifier = Modifier.onPlaced { onPlaced(subPost.id, it) }.then(if (fresh) Modifier.unfolding() else Modifier)) {
                         Spacer(modifier = Modifier.width(Gutter))
                         SubPostLine(
                             subPost = subPost,
@@ -945,7 +954,7 @@ fun SubPostFloor(
             data = StringUtil.getAvatarUrl(subPost.author.portrait),
             size = SubPostFloorAvatarSize,
             contentDescription = subPost.author.nameShow.ifEmpty { subPost.author.name },
-            modifier = Modifier.clip(CircleShape).clickable(onClick = onOpenUser),
+            modifier = Modifier.roundPress(onOpenUser),
         )
         Spacer(modifier = Modifier.width(avatarInset))
         Column(modifier = Modifier.weight(1f)) {
@@ -1192,39 +1201,59 @@ fun ThreadFirstPost(
                 onOpenUser = { onEvent(ThreadEvent.OpenUser(it)) },
                 onOpenLevel = { onEvent(ThreadEvent.OpenForumMember(post.author)) },
             )
-            thread?.poll?.let { poll ->
-                PollCard(
-                    poll = poll,
-                    canVote = state.viewer.isLoggedIn,
-                    onVote = { onEvent(ThreadEvent.Vote(it)) },
-                    modifier = Modifier.padding(horizontal = 16.dp).padding(top = 16.dp),
-                )
-            }
+            // Opened from a list, the floor is there first; what the thread adds condenses in under it,
+            // its room taken at once, as the replies come under it in the same moment
+            val arrived = remember { Animatable(if (thread != null) 1f else 0f, Motion.ProgressThreshold) }
+            LaunchedEffect(thread != null) { if (thread != null) arrived.animateTo(1f, Motion.settle(Motion.ProgressThreshold)) }
             if (thread != null) {
-                Spacer(modifier = Modifier.height(20.dp))
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ActionPill(
-                        icon = Symbols.Favorite,
-                        activeIcon = Symbols.FavoriteFill,
-                        text = if (thread.agree.count > 0) thread.agree.count.getShortNumString() else stringResource(R.string.title_agree),
-                        active = thread.agree.agreed,
-                    ) { onEvent(ThreadEvent.AgreeThread) }
-                    ActionPill(
-                        icon = Symbols.Star,
-                        activeIcon = Symbols.StarFill,
-                        text = stringResource(if (thread.isStored) R.string.title_collected else R.string.title_collect),
-                        active = thread.isStored,
-                    ) { onEvent(if (thread.isStored) ThreadEvent.RemoveStore else ThreadEvent.StoreAtLastRead) }
-                    ActionPill(icon = Symbols.Share, text = stringResource(R.string.title_share), active = false) {
-                        onEvent(ThreadEvent.Share)
+                Column(modifier = Modifier.fillMaxWidth().condense({ arrived.value }, blur = SubPostsBlur, scale = 0.98f, fadeFaster = 2.5f)) {
+                    thread.poll?.let { poll ->
+                        PollCard(
+                            poll = poll,
+                            canVote = state.viewer.isLoggedIn,
+                            onVote = { onEvent(ThreadEvent.Vote(it)) },
+                            modifier = Modifier.padding(horizontal = 16.dp).padding(top = 16.dp),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp).padding(top = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ActionPill(
+                            icon = Symbols.Favorite,
+                            activeIcon = Symbols.FavoriteFill,
+                            text = if (thread.agree.count > 0) thread.agree.count.getShortNumString() else stringResource(R.string.title_agree),
+                            active = thread.agree.agreed,
+                            onClick = rememberToggle(thread.agree.agreed) { onEvent(ThreadEvent.AgreeThread) },
+                        )
+                        ActionPill(
+                            icon = Symbols.Star,
+                            activeIcon = Symbols.StarFill,
+                            text = stringResource(if (thread.isStored) R.string.title_collected else R.string.title_collect),
+                            active = thread.isStored,
+                            onClick = rememberToggle(thread.isStored) { onEvent(if (thread.isStored) ThreadEvent.RemoveStore else ThreadEvent.StoreAtLastRead) },
+                        )
+                        ActionPill(icon = Symbols.Share, text = stringResource(R.string.title_share), active = false) {
+                            onEvent(ThreadEvent.Share)
+                        }
                     }
                 }
             }
         }
     }
+}
+
+/** Opens the space of what has just come into a floor from its top, as it condenses in (design-system.md §7.2). */
+@Composable
+private fun Modifier.unfolding(): Modifier {
+    val open = remember { Animatable(0f, Motion.ProgressThreshold) }
+    LaunchedEffect(open) { open.animateTo(1f, Motion.settle(Motion.ProgressThreshold)) }
+    return clipToBounds()
+        .layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, (placeable.height * open.value).roundToInt()) { placeable.place(0, 0) }
+        }
+        .condense({ open.value }, blur = SubPostsBlur, scale = 0.98f)
 }
 
 /**
@@ -1262,7 +1291,7 @@ fun FirstPostContent(
             modifier = Modifier.padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(modifier = Modifier.clip(CircleShape).clickable(enabled = onOpenUser != null) { onOpenUser?.invoke(author.id) }) {
+            Box(modifier = if (onOpenUser != null) Modifier.roundPress { onOpenUser(author.id) } else Modifier) {
                 Avatar(data = StringUtil.getAvatarUrl(author.portrait), size = 28.dp, contentDescription = null)
             }
             Spacer(modifier = Modifier.width(8.dp))

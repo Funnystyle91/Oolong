@@ -488,22 +488,25 @@ class ThreadViewModel @AssistedInject constructor(
     fun addStore(post: Post? = findPost(readUpTo.value)) = actions.launch("store") {
         val thread = meta.value.page?.thread ?: return@launch
         val mark = post ?: meta.value.page?.firstPost ?: return@launch
+        // Shown at once, and taken back if the server turns it down
+        updateThread { it.copy(storeMarkPostId = mark.id) }
         runCatching { repository.addStore(thread.id, mark.id) }
-            .onSuccess {
-                updateThread { it.copy(storeMarkPostId = mark.id) }
-                messages.show(R.string.message_add_favorite_success, mark.floor)
+            .onSuccess { messages.show(R.string.message_add_favorite_success, mark.floor) }
+            .onFailure { e ->
+                updateThread { it.copy(storeMarkPostId = thread.storeMarkPostId) }
+                messages.showError(R.string.message_add_favorite_failure, e)
             }
-            .onFailure { messages.showError(R.string.message_add_favorite_failure, it) }
     }
 
     fun removeStore() = actions.launch("store") {
         val page = meta.value.page ?: return@launch
+        updateThread { it.copy(storeMarkPostId = null) }
         runCatching { repository.removeStore(page.thread.id, page.thread.forum.id, page.tbs) }
-            .onSuccess {
-                updateThread { it.copy(storeMarkPostId = null) }
-                messages.show(R.string.message_remove_favorite_success)
+            .onSuccess { messages.show(R.string.message_remove_favorite_success) }
+            .onFailure { e ->
+                updateThread { it.copy(storeMarkPostId = page.thread.storeMarkPostId) }
+                messages.showError(R.string.delete_store_failure, e)
             }
-            .onFailure { messages.showError(R.string.delete_store_failure, it) }
     }
 
     /** The post the store mark would move to on leaving, or null when there is nothing to update. */

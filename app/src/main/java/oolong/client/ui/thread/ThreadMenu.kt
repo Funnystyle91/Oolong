@@ -36,6 +36,7 @@ import oolong.client.ui.designsystem.ContextMenuItem
 import oolong.client.ui.designsystem.Refocus
 import oolong.client.ui.designsystem.ToggleIcon
 import oolong.client.ui.designsystem.clickMenu
+import oolong.client.ui.designsystem.rememberToggle
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.Symbols
 import oolong.core.designsystem.theme.Motion
@@ -82,9 +83,9 @@ internal fun ColumnScope.ThreadMenu(
                 text = stringResource(id = R.string.title_see_lz),
                 checked = seeLz,
                 role = Role.Switch,
-                onClick = { onEvent(ThreadEvent.SetSeeLz(!seeLz)) },
+                onClick = rememberToggle(seeLz) { onEvent(ThreadEvent.SetSeeLz(!seeLz)) },
             ) { tint ->
-                val letters by animateColorAsState(if (seeLz) cut else tint, Motion.snap(), label = "lzLetters")
+                val letters by animateColorAsState(if (seeLz) cut else colors.text, Motion.snap(), label = "lzLetters")
                 Box(contentAlignment = Alignment.Center) {
                     ToggleIcon(checked = seeLz, on = LzIcon.BoxFill, off = LzIcon.Box, contentDescription = null, tint = tint)
                     Icon(LzIcon.Letters, contentDescription = null, tint = letters)
@@ -104,7 +105,7 @@ internal fun ColumnScope.ThreadMenu(
                 text = stringResource(id = if (stored) R.string.title_collected else R.string.title_collect),
                 checked = stored,
                 role = Role.Switch,
-                onClick = { onEvent(if (stored) ThreadEvent.RemoveStore else ThreadEvent.StoreAtLastRead) },
+                onClick = rememberToggle(stored) { onEvent(if (stored) ThreadEvent.RemoveStore else ThreadEvent.StoreAtLastRead) },
             ) { tint -> ToggleIcon(checked = stored, on = Symbols.StarFill, off = Symbols.Star, contentDescription = null, tint = tint) }
             MenuTile(stringResource(id = R.string.title_share), Symbols.Share) {
                 onClose()

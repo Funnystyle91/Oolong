@@ -1,6 +1,7 @@
 package oolong.client.ui.thread
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -32,6 +34,10 @@ import oolong.client.R
 import oolong.client.model.Poll
 import oolong.client.model.PollOption
 import oolong.client.ui.designsystem.Button
+import oolong.client.ui.designsystem.ChoiceMark
+import oolong.client.ui.designsystem.ContentSwap
+import oolong.client.ui.designsystem.Refocus
+import oolong.client.ui.designsystem.Reveal
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.Symbols
 import oolong.core.designsystem.theme.Corners
@@ -57,28 +63,30 @@ fun PollCard(
     val voting = canVote && !poll.hasVoted && !poll.closed
     var chosen by rememberSaveable(poll.title) { mutableStateOf(emptySet<Int>()) }
     Column(
-        verticalArrangement = Arrangement.spacedBy(Spacing.xs),
         modifier = modifier
             .background(colors.inset, Corners.md)
             .padding(Spacing.md),
     ) {
-        if (poll.title.isNotBlank()) Text(text = poll.title, style = TextStyles.name, color = colors.text)
-        Text(
-            text = listOfNotNull(
+        if (poll.title.isNotBlank()) {
+            Text(text = poll.title, style = TextStyles.name, color = colors.text, modifier = Modifier.padding(bottom = Spacing.xs))
+        }
+        Refocus(
+            targetState = listOfNotNull(
                 stringResource(if (poll.multiple) R.string.poll_multiple else R.string.poll_single),
                 pluralStringResource(R.plurals.poll_voters, poll.voters.toInt(), poll.voters),
                 stringResource(R.string.poll_closed).takeIf { poll.closed },
             ).joinToString(" · "),
-            style = TextStyles.caption,
-            color = colors.textSecondary,
-        )
+            contentAlignment = Alignment.CenterStart,
+        ) { Text(text = it, style = TextStyles.caption, color = colors.textSecondary) }
         Column(
             verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-            modifier = Modifier.padding(top = Spacing.xxs),
+            modifier = Modifier.padding(top = Spacing.xs + Spacing.xxs),
         ) {
+            // The bars grow only where voting has just shown them
+            val asked = remember { voting }
             poll.options.forEach { option ->
-                if (voting) {
-                    ChoiceRow(
+                ContentSwap(targetState = voting) { choosing ->
+                    if (choosing) ChoiceRow(
                         option = option,
                         selected = option.id in chosen,
                         onClick = {
@@ -88,19 +96,20 @@ fun PollCard(
                                 else -> setOf(option.id)
                             }
                         },
-                    )
-                } else {
-                    ResultRow(option = option, total = poll.votes, chosen = option.id in poll.chosen)
+                    ) else {
+                        ResultRow(option = option, total = poll.votes, chosen = option.id in poll.chosen, grows = asked)
+                    }
                 }
             }
         }
-        if (voting) {
+        // Voted, the button gives its room back
+        Reveal(value = Unit.takeIf { voting }) {
             Button(
                 onClick = { onVote(chosen) },
                 enabled = chosen.isNotEmpty(),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = Spacing.xxs)
+                    .padding(top = Spacing.xs + Spacing.xxs)
                     .heightIn(min = 40.dp),
             ) {
                 Text(text = stringResource(R.string.button_vote), style = TextStyles.label)
@@ -112,33 +121,36 @@ fun PollCard(
 @Composable
 private fun ChoiceRow(option: PollOption, selected: Boolean, onClick: () -> Unit) {
     val colors = ExtendedTheme.colors
+    val picked by animateFloatAsState(if (selected) 1f else 0f, Motion.snap(Motion.ProgressThreshold), label = "pollChoice")
+    val on = picked.coerceIn(0f, 1f)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 44.dp)
-            .background(if (selected) colors.accent.copy(alpha = 0.12f) else colors.card, Corners.sm)
-            .then(if (selected) Modifier.border(1.dp, colors.accent, Corners.sm) else Modifier)
+            .background(colors.card, Corners.sm)
+            .background(colors.accent.copy(alpha = 0.12f * on), Corners.sm)
+            .border(1.dp, colors.accent.copy(alpha = on), Corners.sm)
             .clickable(interactionSource = null, indication = PressFeedback.overlay(Corners.sm), onClick = onClick)
             .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
     ) {
         Text(
             text = option.text,
             style = TextStyles.bodyCompact,
-            color = if (selected) colors.accent else colors.text,
+            color = lerp(colors.text, colors.accent, on),
             modifier = Modifier.weight(1f),
         )
-        if (selected) Icon(Symbols.Check, contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp))
+        ChoiceMark(selected) { Icon(Symbols.Check, contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp)) }
     }
 }
 
 @Composable
-private fun ResultRow(option: PollOption, total: Long, chosen: Boolean) {
+private fun ResultRow(option: PollOption, total: Long, chosen: Boolean, grows: Boolean) {
     val colors = ExtendedTheme.colors
     val share = if (total > 0) option.votes.toFloat() / total else 0f
-    // The bar grows to its share once the results show, as after voting
-    val grown = remember { Animatable(0f) }
-    LaunchedEffect(share) { grown.animateTo(share, Motion.settle()) }
+    // The bar grows to its share as voting shows the results; those there already just show
+    val grown = remember { Animatable(if (grows) 0f else share, Motion.ProgressThreshold) }
+    LaunchedEffect(share) { grown.animateTo(share, Motion.settle(Motion.ProgressThreshold)) }
     val fill = if (chosen) colors.accent.copy(alpha = 0.22f) else colors.textSecondary.copy(alpha = 0.12f)
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -160,10 +172,8 @@ private fun ResultRow(option: PollOption, total: Long, chosen: Boolean) {
             modifier = Modifier.weight(1f),
         )
         if (chosen) Icon(Symbols.Check, contentDescription = null, tint = colors.accent, modifier = Modifier.size(16.dp))
-        Text(
-            text = "${(share * 100).roundToInt()}%",
-            style = TextStyles.label,
-            color = if (chosen) colors.accent else colors.textSecondary,
-        )
+        Refocus(targetState = "${(share * 100).roundToInt()}%", contentAlignment = Alignment.CenterEnd) {
+            Text(text = it, style = TextStyles.label, color = if (chosen) colors.accent else colors.textSecondary)
+        }
     }
 }

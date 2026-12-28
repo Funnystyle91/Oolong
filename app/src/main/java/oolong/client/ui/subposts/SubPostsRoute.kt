@@ -7,6 +7,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
@@ -29,6 +30,7 @@ import oolong.client.navigation.ThreadKey
 import oolong.client.navigation.UserProfileKey
 import oolong.client.ui.components.LocalAccount
 import oolong.client.ui.components.LocalCopySheets
+import oolong.client.ui.designsystem.glideToItem
 import oolong.client.ui.reply.ReplyTo
 import oolong.client.ui.reply.participants
 import oolong.client.ui.reply.rememberReplyChromeState
@@ -37,6 +39,7 @@ import oolong.client.ui.thread.LandedFloor
 import oolong.client.ui.thread.LocalLandedFloor
 import oolong.client.ui.thread.ThreadPreferences
 import oolong.client.util.TiebaUtil
+import oolong.core.designsystem.theme.LocalReduceMotion
 
 /**
  * The sub-post page: connects [SubPostsScreen] to its view model, navigation and the reply dialog
@@ -58,6 +61,7 @@ fun SubPostsRoute(
     val hideReply by settingAsState(SettingKeys.HideReply)
     val hideBlocked by settingAsState(SettingKeys.HideBlockedContent)
 
+    val reduced by rememberUpdatedState(LocalReduceMotion.current)
     LaunchedEffect(viewModel) {
         viewModel.effect.collect { effect ->
             when (effect) {
@@ -74,7 +78,7 @@ fun SubPostsRoute(
                         launch { landed.land(effect.subPostId) }
                     }
                 // The reply count header, under the post
-                SubPostsEffect.ScrollToReplies -> listState.scrollToItem(1)
+                SubPostsEffect.ScrollToReplies -> listState.glideToItem(1, reduced)
             }
         }
     }

@@ -1,5 +1,6 @@
 package oolong.client.ui.newthread
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -40,6 +41,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import oolong.client.R
 import oolong.client.ui.designsystem.ContextMenuItem
@@ -130,7 +132,23 @@ class PictureDrag {
     val pictureBounds = mutableStateMapOf<Long, Rect>()
     var gridBounds by mutableStateOf<Rect?>(null)
 
+    /** Placed pictures being taken away, by id, closing their space first; what then takes each away. */
+    internal val leaving = mutableStateMapOf<Long, () -> Unit>()
+
+    /** Closes placed picture [id]'s space, then [remove]s it, so the text after it doesn't jump up. */
+    fun take(id: Long, remove: () -> Unit) {
+        if (id !in leaving) leaving[id] = remove
+    }
+
+    /** Takes away at once the pictures still closing, as when the body is sent or kept. */
+    fun finishTaking() {
+        val all = leaving.values.toList()
+        leaving.clear()
+        all.forEach { it() }
+    }
+
     fun start(picture: BodyPicture, fromText: Boolean, source: Rect, at: Offset) {
+        landing = null
         this.picture = picture
         this.fromText = fromText
         this.source = source
@@ -139,7 +157,14 @@ class PictureDrag {
         dropRequested = false
     }
 
+    /** The picture let go of, on its way out of the finger, until it is gone. */
+    var landing by mutableStateOf<Landing?>(null)
+
+    /** [picture] let go at [from], to settle at [lineTop] in the text, or where it is let go. */
+    class Landing(val picture: BodyPicture, val from: Offset, val lineTop: Float?)
+
     fun end() {
+        landing = picture?.let { Landing(it, pointer, (target as? DropTarget.Text)?.lineTop) }
         picture = null
         target = null
         dropRequested = false
@@ -276,9 +301,16 @@ private fun PlacedPicture(
     // Shown a frame after it comes, so its space opens and it condenses in rather than appearing
     var shown by remember { mutableStateOf<BodyBlock.Picture?>(null) }
     LaunchedEffect(Unit) { shown = block }
-    Reveal(value = shown?.let { block }) { placed ->
+    val going = block.picture.id in drag.leaving
+    LaunchedEffect(going) {
+        if (!going) return@LaunchedEffect
+        delay(ClosingMillis)
+        drag.leaving.remove(block.picture.id)?.invoke()
+    }
+    Reveal(value = shown?.let { block }?.takeUnless { going }) { placed ->
         var bounds by remember { mutableStateOf(Rect.Zero) }
-        val lifted by animateFloatAsState(if (dragged) 0.35f else 1f, label = "placedPictureLifted")
+        val lifted by animateFloatAsState(if (dragged) 0.35f else 1f, Motion.snap(), label = "placedPictureLifted")
+        val ring by animateColorAsState(if (selected) borderColor else borderColor.copy(alpha = 0f), Motion.snap(), label = "placedPictureRing")
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -289,7 +321,7 @@ private fun PlacedPicture(
                 }
                 .graphicsLayer { alpha = lifted }
                 .clip(Corners.md)
-                .then(if (selected) Modifier.border(2.dp, borderColor, Corners.md) else Modifier)
+                .border(2.dp, ring, Corners.md)
                 .pictureDrag(enabled, drag, placed.picture, fromText = true, bounds = { bounds })
                 .clickMenu(
                     items = {
@@ -312,6 +344,9 @@ private fun PlacedPicture(
         }
     }
 }
+
+/** How long a picture taken away has to close its space. */
+private const val ClosingMillis = 300L
 
 /** How tall a placed picture shows while writing; taller ones show their top. */
 private val MaxPlacedHeight = 520.dp
@@ -345,6 +380,7 @@ fun Modifier.pictureDrag(enabled: Boolean, drag: PictureDrag, picture: BodyPictu
  */
 @Composable
 fun DragLayer(drag: PictureDrag, origin: Offset) {
+    drag.landing?.let { landing -> key(landing) { LandingCard(landing, origin, onGone = { if (drag.landing === landing) drag.landing = null }) } }
     val picture = drag.picture ?: return
     val colors = ExtendedTheme.colors
     val density = LocalDensity.current
@@ -354,8 +390,12 @@ fun DragLayer(drag: PictureDrag, origin: Offset) {
     // The card rises out of where the picture was and shrinks to its size under the finger
     val rise = remember(picture.id) { Animatable(if (reduceMotion) 1f else 0f) }
     LaunchedEffect(picture.id) { rise.animateTo(1f, Motion.snap()) }
-    val target = drag.target
-    if (target is DropTarget.Text) {
+    // The bar stays where it was last as it fades, the picture going on to the grid
+    var line by remember(picture.id) { mutableStateOf<DropTarget.Text?>(null) }
+    val inText = drag.target as? DropTarget.Text
+    if (inText != null) line = inText
+    val lineShown = animateFloatAsState(if (inText != null) 1f else 0f, if (inText != null) Motion.fadeIn() else Motion.fadeOut(), label = "insertionLine")
+    line?.let { target ->
         val barY = remember { Animatable(target.lineTop) }
         LaunchedEffect(target.lineTop) {
             if (reduceMotion) barY.snapTo(target.lineTop) else barY.animateTo(target.lineTop, Motion.snap())
@@ -363,6 +403,7 @@ fun DragLayer(drag: PictureDrag, origin: Offset) {
         Box(
             modifier = Modifier
                 .offset { IntOffset(0, (barY.value - origin.y - 2.dp.toPx()).roundToInt()) }
+                .graphicsLayer { alpha = lineShown.value }
                 .padding(horizontal = 16.dp)
                 .fillMaxWidth()
                 .height(3.dp)
@@ -384,6 +425,41 @@ fun DragLayer(drag: PictureDrag, origin: Offset) {
             .size(with(density) { width.toDp() }, with(density) { height.toDp() })
             .graphicsLayer { rotationZ = -3f * p }
             .shadow(12.dp * p, Corners.md)
+            .clip(Corners.md),
+    )
+}
+
+/** The card let go of: it sinks to the line it lands at, shrinking and fading as the picture opens its place there. */
+@Composable
+private fun LandingCard(landing: PictureDrag.Landing, origin: Offset, onGone: () -> Unit) {
+    val reduceMotion = LocalReduceMotion.current
+    val gone = remember { Animatable(0f, Motion.ProgressThreshold) }
+    LaunchedEffect(gone) {
+        gone.animateTo(1f, Motion.dismiss(Motion.ProgressThreshold))
+        onGone()
+    }
+    AsyncImage(
+        model = landing.picture.uri,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier
+            .offset {
+                val sink = landing.lineTop?.takeUnless { reduceMotion }?.let { (it - landing.from.y) * gone.value } ?: 0f
+                IntOffset(
+                    (landing.from.x - CardWidth.toPx() / 2 - origin.x).roundToInt(),
+                    (landing.from.y - CardHeight.toPx() * 0.8f + sink - origin.y).roundToInt(),
+                )
+            }
+            .size(CardWidth, CardHeight)
+            .graphicsLayer {
+                val p = gone.value
+                alpha = 1f - p
+                if (!reduceMotion) {
+                    scaleX = 1f - 0.2f * p
+                    scaleY = scaleX
+                    rotationZ = -3f * (1f - p)
+                }
+            }
             .clip(Corners.md),
     )
 }

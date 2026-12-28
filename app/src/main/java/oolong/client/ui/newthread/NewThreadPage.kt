@@ -3,16 +3,20 @@ package oolong.client.ui.newthread
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -35,7 +39,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.Icon
-import androidx.compose.material.IconButton
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -96,11 +99,13 @@ import oolong.client.navigation.NewThreadKey
 import oolong.client.navigation.ThreadKey
 import oolong.client.ui.designsystem.Button
 import oolong.client.ui.designsystem.ConfirmDialog
-import oolong.client.ui.designsystem.ContentSwap
 import oolong.client.ui.designsystem.ContextMenuItem
 import oolong.client.ui.designsystem.GlassScaffold
 import oolong.client.ui.designsystem.GlassTopBar
+import oolong.client.ui.designsystem.IconButton
+import oolong.client.ui.designsystem.Refocus
 import oolong.client.ui.designsystem.Reveal
+import oolong.client.ui.designsystem.ToggleIcon
 import oolong.client.ui.designsystem.VerticalDivider
 import oolong.client.ui.designsystem.WavyLoader
 import oolong.client.ui.designsystem.choiceMenuItems
@@ -127,6 +132,7 @@ import oolong.core.designsystem.theme.LocalReduceMotion
 import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.PressFeedback
 import oolong.core.designsystem.theme.Radius
+import oolong.core.designsystem.theme.pressScale
 import java.io.File
 import java.util.UUID
 
@@ -212,9 +218,11 @@ fun NewThreadPage(
     val written = title.isNotBlank() || body.hasContent
     val canSend = !state.busy && body.hasContent
     fun leave() {
+        drag.finishTaking()
         if (written && fields() != asRestored) saveDialog.show() else navigator.navigateUp()
     }
     fun saveAndLeave() {
+        drag.finishTaking()
         val fields = DraftContent.Thread(
             title = title, blocks = emptyList(), grid = emptyList(), nextId = 0,
             tabId = tabId, hidden = hidden, statement = statement?.name,
@@ -229,6 +237,7 @@ fun NewThreadPage(
     BackHandler(enabled = panel) { showPanel(false, keyboard = false) }
     BackHandler(enabled = !panel && written) { leave() }
     fun send() {
+        drag.finishTaking()
         showPanel(false, keyboard = false)
         editors.hideKeyboard()
         val tab = key.tabs.firstOrNull { it.id == tabId }?.let { ForumTab.Custom(it.id, it.name, CustomTabType) }
@@ -326,8 +335,10 @@ fun NewThreadPage(
         ContextMenuItem(Symbols.Edit, editLabel) { editImage(picture) },
         ContextMenuItem(Symbols.VerticalAlignBottom, endLabel) { follow(viewModel.moveImageToEnd(picture.id)) },
         ContextMenuItem(Symbols.Delete, removeLabel) {
-            viewModel.removeImage(picture.id)
-            follow(null)
+            drag.take(picture.id) {
+                viewModel.removeImage(picture.id)
+                follow(null)
+            }
         },
     )
 
@@ -402,6 +413,7 @@ fun NewThreadPage(
                                     .fillMaxWidth()
                                     // Laid at its whole height from the top, so going down it slides rather than shrinks
                                     .wrapContentHeight(align = Alignment.Top, unbounded = true)
+                                    .offset { IntOffset(0, dock.panelDrop) }
                                     .height(with(density) { dock.panelHeight.toDp() })
                                     .graphicsLayer { alpha = dock.panelAlpha }
                                     .background(colors.background)
@@ -414,7 +426,7 @@ fun NewThreadPage(
             modifier = Modifier.fillMaxSize(),
         ) { padding ->
             // Locked and faded while it goes, so what is sent is what shows
-            val faded by animateFloatAsState(if (state.busy) 0.5f else 1f, label = "newThreadBusy")
+            val faded = animateFloatAsState(if (state.busy) 0.5f else 1f, Motion.settle(Motion.ProgressThreshold), label = "newThreadBusy")
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -435,7 +447,7 @@ fun NewThreadPage(
                 Reveal(value = state.error) { error ->
                     ErrorRow(error, viewModel, onVerify = { viewModel.captcha()?.let(navigator::navigate) }, onRetry = ::send)
                 }
-                Column(modifier = Modifier.alpha(faded)) {
+                Column(modifier = Modifier.graphicsLayer { alpha = faded.value }) {
                     TitleField(title = title, enabled = !state.busy, onTitle = { title = it.take(MaxTitleLength) }, onFocus = { if (panel) showPanel(false, keyboard = true) })
                     // The thread's settings, each a capsule opening its choices in place
                     Row(
@@ -457,15 +469,31 @@ fun NewThreadPage(
                         hint = stringResource(R.string.new_thread_content_hint),
                         onText = viewModel::setText,
                         onFocus = { if (panel) showPanel(false, keyboard = true) },
-                        onBackspaceAtStart = { blockId -> follow(viewModel.backspaceAtStart(blockId)) },
+                        onBackspaceAtStart = { blockId ->
+                            // The first selects the picture before it, the second takes it away
+                            val before = (body.blocks.getOrNull(body.blocks.indexOfFirst { it.id == blockId } - 1) as? BodyBlock.Picture)?.picture
+                            if (before != null && body.selected == before.id) {
+                                drag.take(before.id) {
+                                    if (viewModel.state.value.body.selected == before.id) {
+                                        follow(viewModel.backspaceAtStart(blockId))
+                                    } else {
+                                        viewModel.removeImage(before.id)
+                                        follow(null)
+                                    }
+                                }
+                            } else {
+                                follow(viewModel.backspaceAtStart(blockId))
+                            }
+                        },
                         onPictureMenu = ::placedMenu,
                         onSelect = viewModel::selectImage,
                         onPlaced = { id, bounds -> thumbnails[id] = bounds },
                     )
                     // The pictures after the text; while one is dragged out of the text, where it can go back to
-                    if (body.grid.isNotEmpty() || drag.fromText && drag.picture != null) {
+                    Reveal(value = body.grid.takeIf { it.isNotEmpty() || drag.fromText && drag.picture != null }) { grid ->
                         PictureGrid(
-                            images = body.grid,
+                            images = grid,
+                            inText = { id -> viewModel.state.value.body.blocks.any { it is BodyBlock.Picture && it.picture.id == id } },
                             count = body.pictureCount,
                             enabled = !state.busy,
                             drag = drag,
@@ -515,7 +543,7 @@ private fun PublishButton(busy: Boolean, enabled: Boolean, onClick: () -> Unit) 
         modifier = Modifier.padding(end = 4.dp),
     ) {
         // The spinner and the words swap in place, the button resizing with them rather than jumping
-        ContentSwap(targetState = busy, contentAlignment = Alignment.Center) { sending ->
+        Refocus(targetState = busy) { sending ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (sending) {
                     WavyLoader(color = colors.onEmphasis, modifier = Modifier.size(14.dp))
@@ -555,7 +583,7 @@ private fun TitleField(title: String, enabled: Boolean, onTitle: (String) -> Uni
             )
         }
         // Only near the limit, where it matters
-        if (MaxTitleLength - title.length <= TitleCountFrom) {
+        AnimatedVisibility(visible = MaxTitleLength - title.length <= TitleCountFrom, enter = fadeIn(Motion.fadeIn()), exit = fadeOut(Motion.fadeOut())) {
             Text(text = "${title.length}/$MaxTitleLength", color = colors.textSecondary, fontSize = 11.sp, modifier = Modifier.padding(start = 8.dp))
         }
     }
@@ -566,15 +594,15 @@ private fun TitleField(title: String, enabled: Boolean, onTitle: (String) -> Uni
 private fun TabSelector(tabs: List<NewThreadKey.Tab>, selected: Int?, enabled: Boolean, onSelect: (Int?) -> Unit) {
     val colors = ExtendedTheme.colors
     val none = stringResource(R.string.new_thread_no_tab)
+    val press = remember { MutableInteractionSource() }
     val chosen = tabs.firstOrNull { it.id == selected }
     Row(
         modifier = Modifier
+            .pressScale(press)
             .height(28.dp)
-            // Its width follows the chosen tab's name instead of jumping to it
-            .animateContentSize(animationSpec = Motion.settle())
-            .clip(Corners.full)
-            .background(colors.chip)
+            .background(colors.chip, Corners.full)
             .clickMenu(
+                interactionSource = press,
                 items = { choiceMenuItems(listOf<Pair<Int?, String>>(null to none) + tabs.map { it.id to it.name }, selected, onSelect) },
                 enabled = enabled,
                 indication = PressFeedback.overlay(Corners.full),
@@ -584,12 +612,16 @@ private fun TabSelector(tabs: List<NewThreadKey.Tab>, selected: Int?, enabled: B
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(text = "#", fontSize = 12.5.sp, color = colors.textSecondary)
-        Text(
-            text = chosen?.name ?: stringResource(R.string.new_thread_tab),
-            fontSize = 12.5.sp,
-            fontWeight = if (chosen != null) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (chosen != null) colors.text else colors.textSecondary,
-        )
+        // The capsule's width follows the chosen tab's name instead of jumping to it
+        Refocus(targetState = chosen, contentAlignment = Alignment.CenterStart) {
+            Text(
+                text = it?.name ?: stringResource(R.string.new_thread_tab),
+                fontSize = 12.5.sp,
+                fontWeight = if (it != null) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (it != null) colors.text else colors.textSecondary,
+                maxLines = 1,
+            )
+        }
         Icon(imageVector = Symbols.UnfoldMore, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(14.dp))
     }
 }
@@ -599,16 +631,17 @@ private fun TabSelector(tabs: List<NewThreadKey.Tab>, selected: Int?, enabled: B
 private fun VisibilitySelector(hidden: Boolean, enabled: Boolean, onSelect: (Boolean) -> Unit) {
     val colors = ExtendedTheme.colors
     val all = stringResource(R.string.new_thread_visibility_all)
+    val press = remember { MutableInteractionSource() }
     val allDetail = stringResource(R.string.new_thread_visibility_all_detail)
     val hiddenName = stringResource(R.string.new_thread_visibility_hidden)
     val hiddenDetail = stringResource(R.string.new_thread_visibility_hidden_detail)
     Row(
         modifier = Modifier
+            .pressScale(press)
             .height(28.dp)
-            .animateContentSize(animationSpec = Motion.settle())
-            .clip(Corners.full)
-            .background(colors.chip)
+            .background(colors.chip, Corners.full)
             .clickMenu(
+                interactionSource = press,
                 items = {
                     listOf(
                         ContextMenuItem(Symbols.Visibility, all, detail = allDetail, selected = !hidden) { onSelect(false) },
@@ -618,24 +651,19 @@ private fun VisibilitySelector(hidden: Boolean, enabled: Boolean, onSelect: (Boo
                 enabled = enabled,
                 indication = PressFeedback.overlay(Corners.full),
             )
-            .padding(horizontal = if (hidden) 10.dp else 7.dp),
+            .padding(horizontal = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Icon(
-            imageVector = if (hidden) Symbols.VisibilityOff else Symbols.Visibility,
+        val tint by animateColorAsState(if (hidden) colors.text else colors.textSecondary, Motion.snap(), label = "visibilityTint")
+        ToggleIcon(
+            checked = hidden,
+            on = Symbols.VisibilityOff,
+            off = Symbols.Visibility,
             contentDescription = stringResource(R.string.new_thread_visibility),
-            tint = if (hidden) colors.text else colors.textSecondary,
+            tint = tint,
             modifier = Modifier.size(15.dp),
         )
-        if (hidden) {
-            Text(
-                text = stringResource(R.string.new_thread_visibility_hidden_short),
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.text,
-            )
-        }
+        SelectorName(if (hidden) stringResource(R.string.new_thread_visibility_hidden_short) else null)
     }
 }
 
@@ -644,15 +672,16 @@ private fun VisibilitySelector(hidden: Boolean, enabled: Boolean, onSelect: (Boo
 private fun StatementSelector(statement: ThreadStatement?, enabled: Boolean, onSelect: (ThreadStatement?) -> Unit) {
     val colors = ExtendedTheme.colors
     val none = stringResource(R.string.new_thread_statement_none)
+    val press = remember { MutableInteractionSource() }
     val ai = stringResource(R.string.new_thread_statement_ai)
     val original = stringResource(R.string.new_thread_statement_original)
     Row(
         modifier = Modifier
+            .pressScale(press)
             .height(28.dp)
-            .animateContentSize(animationSpec = Motion.settle())
-            .clip(Corners.full)
-            .background(colors.chip)
+            .background(colors.chip, Corners.full)
             .clickMenu(
+                interactionSource = press,
                 items = {
                     listOf(
                         ContextMenuItem(null, none, selected = statement == null) { onSelect(null) },
@@ -663,27 +692,38 @@ private fun StatementSelector(statement: ThreadStatement?, enabled: Boolean, onS
                 enabled = enabled,
                 indication = PressFeedback.overlay(Corners.full),
             )
-            .padding(horizontal = if (statement != null) 10.dp else 7.dp),
+            .padding(horizontal = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        val tint by animateColorAsState(if (statement != null) colors.text else colors.textSecondary, Motion.snap(), label = "statementTint")
         Icon(
             imageVector = Symbols.Verified,
             contentDescription = stringResource(R.string.new_thread_statement),
-            tint = if (statement != null) colors.text else colors.textSecondary,
+            tint = tint,
             modifier = Modifier.size(15.dp),
         )
-        if (statement != null) {
+        SelectorName(
+            when (statement) {
+                null -> null
+                ThreadStatement.AiGenerated -> stringResource(R.string.new_thread_statement_ai_short)
+                ThreadStatement.Original -> stringResource(R.string.new_thread_statement_original_short)
+            }
+        )
+    }
+}
+
+/** The choice named beside a selector's icon, which the capsule opens for; nothing for a null [name]. */
+@Composable
+private fun SelectorName(name: String?) {
+    Refocus(targetState = name, contentAlignment = Alignment.CenterStart) {
+        if (it != null) {
             Text(
-                text = stringResource(
-                    when (statement) {
-                        ThreadStatement.AiGenerated -> R.string.new_thread_statement_ai_short
-                        ThreadStatement.Original -> R.string.new_thread_statement_original_short
-                    }
-                ),
+                text = it,
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = colors.text,
+                color = ExtendedTheme.colors.text,
+                maxLines = 1,
+                modifier = Modifier.padding(start = 4.dp, end = 3.dp),
             )
         }
     }
@@ -697,6 +737,7 @@ private fun StatementSelector(statement: ThreadStatement?, enabled: Boolean, onS
 @Composable
 private fun PictureGrid(
     images: ImmutableList<BodyPicture>,
+    inText: (pictureId: Long) -> Boolean,
     count: Int,
     enabled: Boolean,
     drag: PictureDrag,
@@ -712,7 +753,14 @@ private fun PictureGrid(
         images.forEach { add(it.id) }
         if (count < MaxImages) add(AddTile)
     }
-    val lit by animateFloatAsState(if (highlighted) 1f else 0f, label = "pictureGridLit")
+    // Those just removed fade out where they were as the rest close up; one moved into the text is there already
+    val before = remember { arrayOf(images) }
+    val removed = remember(images) {
+        val was = before[0]
+        before[0] = images
+        was.mapIndexedNotNull { place, picture -> (place to picture).takeIf { images.none { it.id == picture.id } && !inText(picture.id) } }
+    }
+    val lit by animateFloatAsState(if (highlighted) 1f else 0f, Motion.snap(), label = "pictureGridLit")
     BoxWithConstraints(
         modifier = Modifier
             .padding(horizontal = 10.dp, vertical = 2.dp)
@@ -733,6 +781,22 @@ private fun PictureGrid(
             label = "pictureGridHeight",
         )
         Box(modifier = Modifier.fillMaxWidth().height(height)) {
+            removed.forEach { (place, picture) ->
+                key("removed", picture.id) {
+                    val left = remember { Animatable(1f) }
+                    LaunchedEffect(Unit) { left.animateTo(0f, Motion.fadeOut()) }
+                    AsyncImage(
+                        model = picture.uri,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .offset { IntOffset(step * (place % 3), step * (place / 3)) }
+                            .size(cellSize)
+                            .graphicsLayer { alpha = left.value }
+                            .clip(Corners.sm),
+                    )
+                }
+            }
             keys.forEachIndexed { place, cellKey ->
                 key(cellKey) {
                     val target = IntOffset(step * (place % 3), step * (place / 3))
@@ -742,14 +806,14 @@ private fun PictureGrid(
                         if (reduceMotion) offset.snapTo(target) else offset.animateTo(target, Motion.settle())
                     }
                     // A new picture grows in where it lands
-                    val appear = remember { Animatable(if (reduceMotion) 1f else 0f) }
-                    LaunchedEffect(Unit) { appear.animateTo(1f, Motion.pop()) }
+                    val appear = remember { Animatable(0f, Motion.ProgressThreshold) }
+                    LaunchedEffect(Unit) { appear.animateTo(1f, if (reduceMotion) Motion.fadeIn() else Motion.pop(Motion.ProgressThreshold)) }
                     val cell = Modifier
                         .offset { offset.value }
                         .size(cellSize)
                         .graphicsLayer {
                             alpha = appear.value.coerceIn(0f, 1f)
-                            val scale = lerp(0.85f, 1f, appear.value)
+                            val scale = if (reduceMotion) 1f else lerp(0.85f, 1f, appear.value)
                             scaleX = scale
                             scaleY = scale
                         }
@@ -767,17 +831,14 @@ private fun PictureGrid(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(imageVector = Symbols.Add, contentDescription = stringResource(R.string.desc_add_image), tint = colors.textSecondary)
-                            Text(
-                                text = "$count/$MaxImages",
-                                fontSize = 10.5.sp,
-                                color = colors.textDisabled,
-                                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp),
-                            )
+                            Refocus(targetState = count, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)) {
+                                Text(text = "$it/$MaxImages", fontSize = 10.5.sp, color = colors.textDisabled)
+                            }
                         }
                     } else {
                         val picture = images[place]
                         var bounds by remember { mutableStateOf(Rect.Zero) }
-                        val lifted by animateFloatAsState(if (drag.picture?.id == picture.id) 0.35f else 1f, label = "gridPictureLifted")
+                        val lifted by animateFloatAsState(if (drag.picture?.id == picture.id) 0.35f else 1f, Motion.snap(), label = "gridPictureLifted")
                         Box(modifier = cell.graphicsLayer { alpha = lifted }) {
                             AsyncImage(
                                 model = picture.uri,
@@ -792,19 +853,20 @@ private fun PictureGrid(
                                     .pictureDrag(enabled, drag, picture, fromText = false, bounds = { bounds })
                                     .clickMenu(items = { menu(picture) }, enabled = enabled, indication = PressFeedback.overlay(Corners.sm)),
                             )
-                            // Taken in a larger corner than the mark shows, to be easy to hit
+                            // Taken in a larger corner than the mark shows, to be easy to hit; the mark answers the press
+                            val press = remember { MutableInteractionSource() }
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .size(36.dp)
-                                    .clickable(enabled = enabled, role = Role.Button) { onRemove(picture) },
+                                    .clickable(interactionSource = press, indication = null, enabled = enabled, role = Role.Button) { onRemove(picture) },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Box(
                                     modifier = Modifier
+                                        .pressScale(press)
                                         .size(20.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.Black.copy(alpha = 0.45f)),
+                                        .background(Color.Black.copy(alpha = 0.45f), CircleShape),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
@@ -862,7 +924,7 @@ private fun ToolBar(
             onClick = onMention,
         )
         Spacer(modifier = Modifier.weight(1f))
-        if (images > 0) {
+        AnimatedVisibility(visible = images > 0, enter = fadeIn(Motion.fadeIn()), exit = fadeOut(Motion.fadeOut())) {
             ToggleChip(
                 text = stringResource(R.string.origin_image),
                 icon = Symbols.Hd,

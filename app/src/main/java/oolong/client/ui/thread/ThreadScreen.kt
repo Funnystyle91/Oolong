@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -90,6 +91,8 @@ fun ThreadScreen(
         }
     }
 
+    // Whether the page was up before its thread came, so what belongs to the thread arrives
+    val loadedLate = rememberSaveable { state.thread == null }
     Box(modifier = modifier) {
         val statusBarTop = WindowInsets.statusBars.union(WindowInsets.captionBar).union(WindowInsets.displayCutout).getTop(LocalDensity.current)
         var contentTop by remember { mutableIntStateOf(0) }
@@ -157,6 +160,7 @@ fun ThreadScreen(
                     val draft = reply?.editor?.text.orEmpty()
                     ReplyChrome(
                         state = chrome,
+                        arriving = loadedLate,
                         replyCapsule = if (viewer != null && !preferences.hideReply && !state.query.offline) {
                             { ReplyCapsuleContent(viewer.portrait, draft) }
                         } else null,

@@ -7,6 +7,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -109,6 +110,7 @@ import oolong.client.util.toastShort
 import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.PressFeedback
 import oolong.core.designsystem.theme.SmoothCornerShape
+import oolong.core.designsystem.theme.pressScale
 
 private const val FIRST_POST_KEY = "FirstPost"
 internal const val POST_KEY_PREFIX = "Post_"
@@ -122,12 +124,12 @@ private const val THREAD_HEADER_KEY = "ThreadHeader"
 internal const val THREAD_HEADER_INDEX = FIRST_REPLY_INDEX
 
 /**
- * Before the replies are swapped for another list of them (the author's posts, the other order):
+ * As the replies are swapped for another list of them (the author's posts, the other order):
  * read past the reply header, the list goes to the start of the replies, the header just under
  * the bar where its switches stand in for it. Otherwise the list stays where it is, kept there by
  * the floor or the header on screen.
  */
-internal fun LazyListState.keepRepliesStart() {
+private fun LazyListState.keepRepliesStart() {
     if (firstVisibleItemIndex > THREAD_HEADER_INDEX) requestScrollToItem(THREAD_HEADER_INDEX + 1)
 }
 
@@ -208,7 +210,18 @@ private fun ThreadPosts(
 
     // Until the first page of replies is in, the end of the list says how that load is going
     val firstLoad = posts.items.isEmpty() && (loadingFirstTime || error != null)
-    LoadMoreEffect(listState, enabled = posts.hasMore && posts.append == LoadStatus.Idle, onLoadMore = { onEvent(ThreadEvent.LoadMore) })
+    // While another list of the replies loads, the one on screen stays, dimmed, and is then replaced
+    val held = remember { HeldReplies() }
+    val waiting = firstLoad && loadingFirstTime && state.thread != null && held.items.isNotEmpty()
+    if (posts.items.isNotEmpty()) {
+        if (held.query != null && held.query != state.query) listState.keepRepliesStart()
+        held.items = posts.items
+        held.query = state.query
+    } else if (!waiting) {
+        held.items = posts.items
+    }
+    val repliesAlpha = animateFloatAsState(if (waiting) WaitingAlpha else 1f, Motion.settle(), label = "waitingReplies")
+    LoadMoreEffect(listState, enabled = !waiting && posts.hasMore && posts.append == LoadStatus.Idle, onLoadMore = { onEvent(ThreadEvent.LoadMore) })
     PullRefresh(
         refreshing = pullRefreshing,
         onRefresh = { onEvent(if (newAtTop) ThreadEvent.LoadPrevious else ThreadEvent.Refresh) },
@@ -231,13 +244,13 @@ private fun ThreadPosts(
                 }
             }
             if (state.thread != null) {
-                item(key = THREAD_HEADER_KEY) { ThreadHeader(state, onEvent) }
+                item(key = THREAD_HEADER_KEY) { ThreadHeader(state, onEvent, Modifier.motionItem(this, placement = false)) }
             }
             if (state.showsLoadPrevious) {
-                item(key = "LoadPrevious") { LoadPreviousButton(loading = posts.prepend == LoadStatus.Loading, onEvent = onEvent) }
+                item(key = "LoadPrevious") { Container { LoadPreviousButton(loading = posts.prepend == LoadStatus.Loading, onClick = { onEvent(ThreadEvent.LoadPrevious) }) } }
             }
             itemsIndexed(
-                items = posts.items,
+                items = if (waiting) held.items else posts.items,
                 key = { _, it -> "$POST_KEY_PREFIX${it.post.id}" },
                 contentType = { _, it ->
                     val post = it.post
@@ -254,7 +267,7 @@ private fun ThreadPosts(
             ) { index, item ->
                 // Floors come and go by fading, as on switching to the author's or the other order;
                 // they don't glide, as their heights change all the time with pictures and replies
-                Container(modifier = Modifier.motionItem(this, placement = false).landedGlow(item.post.id, LocalLandedFloor.current)) {
+                Container(modifier = Modifier.motionItem(this, placement = false).graphicsLayer { alpha = repliesAlpha.value }.landedGlow(item.post.id, LocalLandedFloor.current)) {
                     ThreadFloor(
                         item = item,
                         options = options,
@@ -273,12 +286,11 @@ private fun ThreadPosts(
                     )
                 }
             }
-            loadMoreFooter(
+            if (!waiting) loadMoreFooter(
                 append = if (firstLoad) posts.refresh else posts.append,
                 hasMore = posts.hasMore,
                 pullToLoadLatest = state.query.sort.newReplies == NewReplies.AtEnd && !firstLoad,
-                // While the replies load anew, as after switching to the author's posts or the
-                // other order, the floor and the reply header can stay where they were
+                // While the replies load anew, the floor and the reply header can stay where they were
                 fillScreen = firstLoad && state.thread != null,
                 onRetry = {
                     onEvent(
@@ -293,6 +305,14 @@ private fun ThreadPosts(
         }
     }
 }
+
+/** The replies last shown and what they were asked for by, kept on screen while others load. */
+private class HeldReplies {
+    var items: List<PostItem> = emptyList()
+    var query: ThreadQuery? = null
+}
+
+private const val WaitingAlpha = 0.4f
 
 @Composable
 private fun FirstPost(
@@ -386,17 +406,20 @@ private fun SortButton(query: ThreadQuery, hasPick: Boolean, onEvent: (ThreadEve
     val colors = ExtendedTheme.colors
     val turned = query.sort != ThreadSort.OldestFirst
     val track by animateColorAsState(if (turned) colors.text.copy(alpha = 0.12f) else colors.chip, Motion.snap(), label = "sortTrack")
+    val tint by animateColorAsState(if (turned) colors.text else colors.textSecondary, Motion.snap(), label = "sortTint")
     val items = sortMenuItems(query, hasPick, onEvent)
+    val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
+            .pressScale(interaction)
             .size(SortButtonSize)
             .clip(CircleShape)
             .background(track)
-            .clickMenu(items = items, indication = PressFeedback.overlay(CircleShape))
+            .clickMenu(items = items, indication = PressFeedback.overlay(CircleShape), interactionSource = interaction)
             .sortSemantics(query.sort),
         contentAlignment = Alignment.Center,
     ) {
-        SortIcon(sort = query.sort, tint = if (turned) colors.text else colors.textSecondary)
+        SortIcon(sort = query.sort, tint = tint)
     }
 }
 
@@ -437,34 +460,33 @@ private fun Modifier.sortSemantics(sort: ThreadSort): Modifier {
     }
 }
 
+/** Loads the page of replies before those in the list, over them. */
 @Composable
-private fun LoadPreviousButton(loading: Boolean, onEvent: (ThreadEvent) -> Unit) {
-    Container {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(enabled = !loading) { onEvent(ThreadEvent.LoadPrevious) }
-                .padding(8.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            // While the page above loads, the button refocuses into the loader in its place
-            Refocus(targetState = loading) { now ->
-                if (now) {
-                    WavyLoader(modifier = Modifier.size(24.dp))
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Symbols.AlignVerticalTop,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Text(
-                            text = stringResource(id = R.string.btn_load_previous),
-                            color = ExtendedTheme.colors.text,
-                            fontSize = 14.sp
-                        )
-                    }
+internal fun LoadPreviousButton(loading: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(enabled = !loading, onClick = onClick)
+            .padding(8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        // While the page above loads, the button refocuses into the loader in its place
+        Refocus(targetState = loading) { now ->
+            if (now) {
+                WavyLoader(modifier = Modifier.size(24.dp))
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Symbols.AlignVerticalTop,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(16.dp))
+                    Text(
+                        text = stringResource(id = R.string.btn_load_previous),
+                        color = ExtendedTheme.colors.text,
+                        fontSize = 14.sp
+                    )
                 }
             }
         }

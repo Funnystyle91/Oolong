@@ -1,6 +1,7 @@
 package oolong.client.ui.thread
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -13,9 +14,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.Icon
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -33,6 +37,7 @@ import oolong.client.ui.designsystem.Refocus
 import oolong.client.ui.designsystem.ToggleIcon
 import oolong.client.ui.designsystem.floatingGlass
 import oolong.client.ui.designsystem.pressedByGlass
+import oolong.client.ui.designsystem.rememberToggle
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.Symbols
 import oolong.client.util.StringUtil.getShortNumString
@@ -54,10 +59,19 @@ internal fun ThreadTopBar(
 ) {
     GlassTopBar(
         title = {
-            if (forum != null && forum.name.isNotBlank()) {
+            val known = forum != null && forum.name.isNotBlank()
+            // Known only once the thread comes, as when it is opened by a link, it fades in; its glass
+            // is modulated rather than drawn into a layer, which would cut its shadow off square
+            val shown = remember { Animatable(if (known) 1f else 0f) }
+            LaunchedEffect(known) { if (known) shown.animateTo(1f, Motion.fadeIn()) }
+            if (forum != null && known) {
                 // The forum's name is a button, so it floats on glass like the bar's other buttons
                 Row(
                     modifier = Modifier
+                        .graphicsLayer {
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
+                            alpha = shown.value
+                        }
                         .height(GlassTopBarItemHeight)
                         .floatingGlass(ForumCapsule, pressable = true)
                         // The glass answers the press
@@ -158,7 +172,7 @@ private fun ThreadAgreeButton(agree: Agree, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .height(40.dp)
-            .clickable(interactionSource = null, indication = if (pressedByGlass()) null else PressFeedback.overlay(CapsuleShape), onClick = onClick)
+            .clickable(interactionSource = null, indication = if (pressedByGlass()) null else PressFeedback.overlay(CapsuleShape), onClick = rememberToggle(agree.agreed, onClick))
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

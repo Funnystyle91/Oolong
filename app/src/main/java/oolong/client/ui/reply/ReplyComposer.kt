@@ -3,8 +3,10 @@ package oolong.client.ui.reply
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -231,7 +233,12 @@ fun ReplyComposerContent(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (state.images.isNotEmpty()) {
+                // Beside the tail's, it makes its own room as the first picture comes and the last goes
+                AnimatedVisibility(
+                    visible = state.images.isNotEmpty(),
+                    enter = fadeIn(Motion.fadeIn()) + expandHorizontally(Motion.settle()),
+                    exit = fadeOut(Motion.fadeOut()) + shrinkHorizontally(Motion.dismiss()),
+                ) {
                     ToggleChip(
                         text = stringResource(id = R.string.origin_image),
                         icon = Symbols.Hd,
@@ -541,11 +548,12 @@ internal fun PanelButton(shown: Boolean, onClick: () -> Unit) {
     LaunchedEffect(shown) { turn.animateTo(if (shown) 1f else 0f, Motion.snap(Motion.ProgressThreshold)) }
     // With motion reduced the two icons only cross-fade
     val reduced = LocalReduceMotion.current
+    val interactions = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
+            .pressScale(interactions)
             .size(38.dp)
-            .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(interactionSource = interactions, indication = PressFeedback.overlay(CircleShape), role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

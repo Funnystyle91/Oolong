@@ -5,7 +5,8 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -17,7 +18,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -40,6 +41,7 @@ import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -50,9 +52,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -60,6 +62,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -81,6 +84,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -117,6 +121,7 @@ import oolong.client.ui.designsystem.GlassScaffold
 import oolong.client.ui.designsystem.GlassTopBar
 import oolong.client.ui.designsystem.GlassTopBarTitle
 import oolong.client.ui.designsystem.MyLazyColumn
+import oolong.client.ui.designsystem.Refocus
 import oolong.client.ui.designsystem.Reveal
 import oolong.client.ui.designsystem.VoicePlayer
 import oolong.client.ui.designsystem.floatingGlass
@@ -149,6 +154,7 @@ import oolong.core.designsystem.theme.Radius
 import oolong.core.designsystem.theme.pressScale
 import java.io.File
 import java.util.UUID
+import kotlin.math.roundToInt
 
 private const val PageSize = 60
 
@@ -266,6 +272,9 @@ private fun chatItems(messages: List<PrivateMessage>): List<ChatItem> = buildLis
 }
 
 private const val TimeGapSeconds = 5 * 60L
+
+/** Between a message and the next. */
+private val MessageGap = 6.dp
 
 @OptIn(FlowPreview::class)
 @Composable
@@ -385,6 +394,22 @@ private fun ChatList(
     // Each message sent, once it is in the list, from wherever the list was scrolled to
     val newest = list.lastOrNull()?.takeIf { it.fromMe }?.key
     LaunchedEffect(newest) { if (sent > 0 && newest != null) state.animateScrollToItem(0) }
+    // What comes while the list is at its bottom opens its space there, and the list stays at the bottom
+    val seen = remember { HashSet<Any>() }
+    val fresh = remember(items) {
+        val follows = seen.isNotEmpty() && Snapshot.withoutReadObservation { !state.canScrollBackward }
+        val coming = if (follows) items.takeWhile { it.key !in seen }.mapTo(HashSet()) { it.key } else emptySet()
+        items.forEach { seen += it.key }
+        coming
+    }
+    // Asked before the list lays them out, once for each time some come
+    val placed = remember { arrayOf<Set<Any>>(emptySet()) }
+    SideEffect {
+        if (placed[0] !== fresh) {
+            placed[0] = fresh
+            if (fresh.isNotEmpty()) state.requestScrollToItem(0)
+        }
+    }
     // Newest at the bottom, where the list starts
     MyLazyColumn(
         modifier = Modifier
@@ -394,16 +419,18 @@ private fun ChatList(
         reverseLayout = true,
         contentPadding = padding.plus(PaddingValues(horizontal = 12.dp, vertical = 8.dp)),
         // Kept to the bottom while they don't fill the page
-        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.Bottom),
+        verticalArrangement = Arrangement.Bottom,
     ) {
         items(items, key = { it.key }) { item ->
-            // New messages fade in as the others make room
-            val motion = Modifier.animateItem(fadeInSpec = Motion.fadeIn(), placementSpec = Motion.settle(IntOffset.VisibilityThreshold), fadeOutSpec = null)
+            val motion = Modifier.rising(remember { item.key in fresh })
             when (item) {
                 is ChatItem.Time -> Box(modifier = motion) { TimeLabel(item.time) }
-                is ChatItem.Message -> Column(modifier = motion, horizontalAlignment = Alignment.End) {
+                is ChatItem.Message -> Column(
+                    modifier = motion,
+                    horizontalAlignment = Alignment.End,
+                ) {
                     MessageRow(item.message, pictureView, onResend)
-                    if (item.message.id == read) {
+                    Reveal(Unit.takeIf { item.message.id == read }) {
                         Text(
                             text = stringResource(R.string.private_message_read),
                             modifier = Modifier.padding(top = 2.dp, end = 4.dp),
@@ -415,6 +442,22 @@ private fun ChatList(
             }
         }
     }
+}
+
+/**
+ * A row of the conversation, with the gap over it. A [fresh] one comes up from under the bottom as
+ * its space opens, so what is over it moves up with it as one.
+ */
+@Composable
+private fun Modifier.rising(fresh: Boolean): Modifier {
+    val open = remember { Animatable(if (fresh) 0f else 1f, Motion.ProgressThreshold) }
+    LaunchedEffect(open) { open.animateTo(1f, Motion.settle(Motion.ProgressThreshold)) }
+    return this
+        .layout { measurable, constraints ->
+            val placeable = measurable.measure(constraints)
+            layout(placeable.width, (placeable.height * open.value).roundToInt()) { placeable.place(0, 0) }
+        }
+        .padding(top = MessageGap)
 }
 
 @Composable
@@ -464,13 +507,16 @@ private fun MessageRow(message: PrivateMessage, pictures: PictureView, onResend:
 @Composable
 private fun Written(message: PrivateMessage, onResend: (PrivateMessage) -> Unit, bubble: @Composable () -> Unit) {
     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = if (message.fromMe) Alignment.End else Alignment.Start) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            DeliveryMark(message, onResend)
-            Bubble(message.fromMe, bubble)
+        BoxWithConstraints {
+            val most = maxWidth * 0.78f
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (message.fromMe) DeliveryMark(message, onResend)
+                Box(modifier = Modifier.widthIn(max = most)) { bubble() }
+            }
         }
-        if (message.delivery == PrivateMessage.Delivery.Failed) {
+        Reveal((message.failure ?: stringResource(R.string.private_message_send_failed)).takeIf { message.delivery == PrivateMessage.Delivery.Failed }) { reason ->
             Text(
-                text = message.failure ?: stringResource(R.string.private_message_send_failed),
+                text = reason,
                 modifier = Modifier.padding(top = 2.dp, end = 4.dp),
                 fontSize = 12.sp,
                 color = MaterialTheme.colors.error,
@@ -479,51 +525,59 @@ private fun Written(message: PrivateMessage, onResend: (PrivateMessage) -> Unit,
     }
 }
 
-/** A message's place in the row: the other side's on the left, the user's own on the right. */
+/**
+ * Beside a message of the user's the server hasn't taken: a clock while sending, unless that is
+ * over at once, and a mark to send it again once failed. It goes out as the message is taken.
+ */
 @Composable
-private fun Bubble(fromMe: Boolean, content: @Composable () -> Unit) {
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val most = this.maxWidth * 0.78f
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = if (fromMe) Arrangement.End else Arrangement.Start,
-        ) {
-            Box(modifier = Modifier.widthIn(max = most)) { content() }
-        }
-    }
-}
-
-/** Beside a text of the user's the server hasn't taken: a clock while sending, a mark to send it again once failed. */
-@Composable
-private fun RowScope.DeliveryMark(message: PrivateMessage, onResend: (PrivateMessage) -> Unit) {
+private fun DeliveryMark(message: PrivateMessage, onResend: (PrivateMessage) -> Unit) {
     val colors = ExtendedTheme.colors
-    when (message.delivery) {
-        PrivateMessage.Delivery.Sent -> Unit
-        PrivateMessage.Delivery.Sending -> Icon(
-            imageVector = Symbols.Schedule,
-            contentDescription = stringResource(R.string.private_message_sending),
-            tint = colors.textSecondary,
-            modifier = Modifier
-                .padding(end = 6.dp)
-                .size(16.dp),
-        )
+    Refocus(targetState = message.delivery, contentAlignment = Alignment.CenterEnd) { delivery ->
+        when (delivery) {
+            PrivateMessage.Delivery.Sent -> Unit
+            PrivateMessage.Delivery.Sending -> {
+                var slow by remember { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    delay(SlowSending)
+                    slow = true
+                }
+                val shown = animateFloatAsState(if (slow) 1f else 0f, Motion.fadeIn(), label = "sendingClock")
+                Icon(
+                    imageVector = Symbols.Schedule,
+                    contentDescription = stringResource(R.string.private_message_sending),
+                    tint = colors.textSecondary,
+                    modifier = Modifier
+                        .padding(end = 6.dp)
+                        .size(16.dp)
+                        .graphicsLayer { alpha = shown.value },
+                )
+            }
 
-        PrivateMessage.Delivery.Failed -> Box(
-            modifier = Modifier
-                .padding(end = 6.dp)
-                .size(22.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colors.error)
-                .clickable(
-                    onClickLabel = stringResource(R.string.private_message_resend),
-                    role = Role.Button,
-                ) { onResend(message) },
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(text = "!", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            PrivateMessage.Delivery.Failed -> {
+                val press = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .padding(end = 6.dp)
+                        .pressScale(press)
+                        .size(22.dp)
+                        .background(MaterialTheme.colors.error, CircleShape)
+                        .clickable(
+                            interactionSource = press,
+                            indication = PressFeedback.overlay(CircleShape),
+                            onClickLabel = stringResource(R.string.private_message_resend),
+                            role = Role.Button,
+                        ) { onResend(message) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(text = "!", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
 }
+
+/** How long sending takes, in milliseconds, before the clock says so. */
+private const val SlowSending = 300L
 
 /**
  * A text field with the picture and emoticons buttons and a send button, floating over the bottom of the page,
@@ -657,6 +711,7 @@ private fun ChatComposer(
                         .fillMaxWidth()
                         // Laid at its whole height from the top, so going down it slides rather than shrinks
                         .wrapContentHeight(align = Alignment.Top, unbounded = true)
+                        .offset { IntOffset(0, dock.panelDrop) }
                         .height(with(density) { dock.panelHeight.toDp() })
                         .graphicsLayer { alpha = dock.panelAlpha }
                         .background(colors.background)
@@ -693,16 +748,15 @@ private fun PickedPicture(picture: UploadPicture, onEdited: (Uri) -> Unit, onRem
 @Composable
 private fun SendButton(enabled: Boolean, onClick: () -> Unit) {
     val colors = ExtendedTheme.colors
-    val press = remember { MutableInteractionSource() }
-    val tint by animateColorAsState(if (enabled) colors.accent else colors.textDisabled, Motion.fadeIn(), label = "sendTint")
+    val tint by animateColorAsState(if (enabled) colors.accent else colors.textDisabled, Motion.settle(), label = "sendTint")
     Box(
         modifier = Modifier
-            .pressScale(press)
             .size(44.dp)
-            .floatingGlass(CircleShape, barButton = false)
+            .floatingGlass(CircleShape, barButton = false, pressable = true, answering = enabled)
             .clickable(
-                interactionSource = press,
-                indication = PressFeedback.overlay(CircleShape),
+                interactionSource = null,
+                // The glass answers the press itself
+                indication = null,
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,

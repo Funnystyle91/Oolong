@@ -72,7 +72,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -86,6 +85,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -108,9 +108,11 @@ import oolong.client.model.PostContent
 import oolong.client.navigation.MaxReadingWidth
 import oolong.client.ui.components.PostBody
 import oolong.client.ui.designsystem.BackNavigationIcon
+import oolong.client.ui.designsystem.ContentSwap
 import oolong.client.ui.designsystem.ContextMenuItem
 import oolong.client.ui.designsystem.GlassScaffold
 import oolong.client.ui.designsystem.GlassTopBar
+import oolong.client.ui.designsystem.Refocus
 import oolong.client.ui.designsystem.Reveal
 import oolong.client.ui.designsystem.SecondaryButton
 import oolong.client.ui.designsystem.SegmentedControl
@@ -119,11 +121,14 @@ import oolong.client.ui.designsystem.adaptive.LocalWindowSizeClass
 import oolong.client.ui.designsystem.adaptive.WindowWidthSizeClass
 import oolong.client.ui.designsystem.clickMenu
 import oolong.client.ui.designsystem.floatingGlass
+import oolong.client.ui.designsystem.motionItem
 import oolong.client.ui.designsystem.pageShortcuts
+import oolong.client.ui.designsystem.roundPress
 import oolong.client.ui.designsystem.theme.ExtendedColors
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.LocalExtendedColors
 import oolong.client.ui.designsystem.theme.Symbols
+import oolong.client.ui.designsystem.theme.ThemeChangeFade
 import oolong.client.ui.designsystem.theme.ThemeUtil
 import oolong.client.ui.designsystem.theme.scrim
 import oolong.client.ui.offline.offlineLabel
@@ -131,6 +136,7 @@ import oolong.client.ui.offline.offlineMenuItems
 import oolong.client.ui.offline.rememberOfflineEntry
 import oolong.core.designsystem.theme.Corners
 import oolong.core.designsystem.theme.Dimens
+import oolong.core.designsystem.theme.LocalReduceMotion
 import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.PressFeedback
 import oolong.core.designsystem.theme.Radius
@@ -195,7 +201,7 @@ enum class ReaderPaper(
 }
 
 /** The theme's colours with the reader's page, so the chrome's glass and the sheets match it. */
-private fun ExtendedColors.onPaper(paper: PaperColors): ExtendedColors {
+private fun ExtendedColors.onPaper(paper: ReaderPaper): ExtendedColors {
     if (isNightMode) return if (ThemeUtil.isTranslucentTheme(theme)) copy(theme = ThemeUtil.THEME_BLUE_DARK, background = sheet) else this
     return copy(
         theme = ThemeUtil.THEME_DEFAULT,
@@ -212,19 +218,6 @@ private fun ExtendedColors.onPaper(paper: PaperColors): ExtendedColors {
     )
 }
 
-/** A page's colours as they show, part of the way from one page to another while it changes. */
-private class PaperColors(val background: Color, val text: Color, val secondary: Color, val divider: Color, val chip: Color)
-
-/** [paper]'s colours, which ease over on settle when another page is picked rather than flipping at once. */
-@Composable
-private fun animatedPaper(paper: ReaderPaper): PaperColors = PaperColors(
-    background = animateColorAsState(paper.background, Motion.settle(), label = "paperBackground").value,
-    text = animateColorAsState(paper.text, Motion.settle(), label = "paperText").value,
-    secondary = animateColorAsState(paper.secondary, Motion.settle(), label = "paperSecondary").value,
-    divider = animateColorAsState(paper.divider, Motion.settle(), label = "paperDivider").value,
-    chip = animateColorAsState(paper.chip, Motion.settle(), label = "paperChip").value,
-)
-
 @Composable
 fun ReaderScreen(
     state: ReaderState,
@@ -240,31 +233,34 @@ fun ReaderScreen(
     listState: LazyListState = rememberLazyListState(),
     initialChrome: Boolean = false,
 ) {
-    val colors = ExtendedTheme.colors.onPaper(animatedPaper(style.page))
-    CompositionLocalProvider(LocalExtendedColors provides colors) {
-        BoxWithConstraints(modifier = modifier) {
-            // Wide enough, the contents stay open beside the text
-            if (maxWidth >= TwoPaneMinWidth && maxHeight >= TwoPaneMinHeight) {
-                val scope = rememberCoroutineScope()
-                val current by remember(listState) { derivedStateOf { (listState.firstVisibleItemIndex - 1).coerceAtLeast(0) } }
-                Row(modifier = Modifier.background(colors.background)) {
-                    ContentsPane(
-                        document = state.document,
-                        current = current,
-                        loading = state.hasMore,
-                        onGo = { index -> scope.launch { listState.scrollToItem(index + 1) } },
-                    )
-                    Box(Modifier.fillMaxHeight().width(1.dp).background(colors.divider))
+    // Another page picked comes under a picture of the last, as the app's theme does
+    ThemeChangeFade(target = style.page, nested = true) { page ->
+        val colors = ExtendedTheme.colors.onPaper(page)
+        CompositionLocalProvider(LocalExtendedColors provides colors) {
+            BoxWithConstraints(modifier = modifier) {
+                // Wide enough, the contents stay open beside the text
+                if (maxWidth >= TwoPaneMinWidth && maxHeight >= TwoPaneMinHeight) {
+                    val scope = rememberCoroutineScope()
+                    val current by remember(listState) { derivedStateOf { (listState.firstVisibleItemIndex - 1).coerceAtLeast(0) } }
+                    Row(modifier = Modifier.background(colors.background)) {
+                        ContentsPane(
+                            document = state.document,
+                            current = current,
+                            loading = state.hasMore,
+                            onGo = { index -> scope.launch { listState.scrollToItem(index + 1) } },
+                        )
+                        Box(Modifier.fillMaxHeight().width(1.dp).background(colors.divider))
+                        ReaderContent(
+                            state, style, onStyleChange, onBack, onLoadMore, onRetry, onOpenSubPosts, onReadUpTo, photoViewData,
+                            Modifier.weight(1f), listState, initialChrome, contentsOpen = true,
+                        )
+                    }
+                } else {
                     ReaderContent(
                         state, style, onStyleChange, onBack, onLoadMore, onRetry, onOpenSubPosts, onReadUpTo, photoViewData,
-                        Modifier.weight(1f), listState, initialChrome, contentsOpen = true,
+                        Modifier, listState, initialChrome, contentsOpen = false,
                     )
                 }
-            } else {
-                ReaderContent(
-                    state, style, onStyleChange, onBack, onLoadMore, onRetry, onOpenSubPosts, onReadUpTo, photoViewData,
-                    Modifier, listState, initialChrome, contentsOpen = false,
-                )
             }
         }
     }
@@ -347,6 +343,7 @@ private fun ReaderContent(
     val title = thread?.title ?: state.preview?.title.orEmpty()
     val context = LocalContext.current
     val offlineEntry by rememberOfflineEntry(thread?.id ?: state.preview?.id ?: 0L)
+    val reduced = LocalReduceMotion.current
     GlassScaffold(
         modifier = modifier,
         backgroundColor = colors.background,
@@ -354,8 +351,8 @@ private fun ReaderContent(
             Box(modifier = Modifier.fillMaxSize()) {
                 AnimatedVisibility(
                     visible = chromeShown,
-                    enter = slideInVertically(Motion.present()) { -it } + fadeIn(Motion.fadeIn()),
-                    exit = slideOutVertically(Motion.dismiss()) { -it } + fadeOut(Motion.fadeOut()),
+                    enter = if (reduced) fadeIn(Motion.fadeIn()) else slideInVertically(Motion.present()) { -it } + fadeIn(Motion.fadeIn()),
+                    exit = if (reduced) fadeOut(Motion.fadeOut()) else slideOutVertically(Motion.dismiss()) { -it } + fadeOut(Motion.fadeOut()),
                     modifier = Modifier.align(Alignment.TopCenter),
                 ) {
                     GlassTopBar(
@@ -376,8 +373,8 @@ private fun ReaderContent(
                 }
                 AnimatedVisibility(
                     visible = chromeShown,
-                    enter = slideInVertically(Motion.present()) { it } + fadeIn(Motion.fadeIn()),
-                    exit = slideOutVertically(Motion.dismiss()) { it } + fadeOut(Motion.fadeOut()),
+                    enter = if (reduced) fadeIn(Motion.fadeIn()) else slideInVertically(Motion.present()) { it } + fadeIn(Motion.fadeIn()),
+                    exit = if (reduced) fadeOut(Motion.fadeOut()) else slideOutVertically(Motion.dismiss()) { it } + fadeOut(Motion.fadeOut()),
                     modifier = Modifier.align(Alignment.BottomCenter),
                 ) {
                     ReaderBottomBar(
@@ -700,16 +697,24 @@ private fun ReaderEnd(loading: LoadStatus, hasMore: Boolean, empty: Boolean, onR
             .heightIn(min = 96.dp)
             .padding(vertical = Spacing.xl),
     ) {
-        when {
-            loading is LoadStatus.Error -> SecondaryButton(onClick = onRetry) {
-                Text(text = stringResource(R.string.button_retry), style = TextStyles.label)
+        val face = when {
+            loading is LoadStatus.Error -> EndFace.Error
+            loading == LoadStatus.Loading || hasMore || empty -> EndFace.Loading
+            else -> EndFace.UpToDate
+        }
+        ContentSwap(targetState = face, contentAlignment = Alignment.Center) { shown ->
+            when (shown) {
+                EndFace.Error -> SecondaryButton(onClick = onRetry) {
+                    Text(text = stringResource(R.string.button_retry), style = TextStyles.label)
+                }
+                EndFace.Loading -> WavyLoader(color = colors.textSecondary)
+                EndFace.UpToDate -> Text(text = stringResource(R.string.reader_up_to_date), style = TextStyles.footnote, color = colors.textSecondary)
             }
-            loading == LoadStatus.Loading || hasMore || empty ->
-                WavyLoader(color = colors.textSecondary)
-            else -> Text(text = stringResource(R.string.reader_up_to_date), style = TextStyles.footnote, color = colors.textSecondary)
         }
     }
 }
+
+private enum class EndFace { Loading, Error, UpToDate }
 
 /** The tools, in a capsule like the navigation bar's: icons with short labels. */
 @Composable
@@ -760,7 +765,7 @@ private fun BarTool(icon: ImageVector, label: String, modifier: Modifier) {
             .padding(horizontal = Spacing.sm),
     ) {
         Icon(imageVector = icon, contentDescription = null, tint = colors.text)
-        Text(text = label, style = TextStyles.footnote, color = colors.text)
+        Refocus(targetState = label) { Text(text = it, style = TextStyles.footnote, color = colors.text) }
     }
 }
 
@@ -844,36 +849,34 @@ private fun ColumnScope.Contents(
     }
     val currentChapter = document.chapterAt(current)
     val currentUpdate = document.updateAt(current)
-    val listState = rememberLazyListState(initialFirstVisibleItemIndex = ((if (chapters) currentChapter else currentUpdate) - 3).coerceAtLeast(0))
-    LazyColumn(
-        state = listState,
-        modifier = Modifier
-            .padding(top = Spacing.sm)
-            .then(listModifier),
-    ) {
-        if (chapters) {
-            itemsIndexed(document.chapters, key = { i, _ -> "c$i" }) { i, chapter ->
-                ContentsRow(
-                    title = chapter.title,
-                    detail = formatDate(chapter.time),
-                    indent = chapter.level > 1,
-                    selected = i == currentChapter,
-                ) { onGo(chapter.block) }
+    // Each list starts where the reader is in it, and keeps its own place
+    ContentSwap(targetState = chapters, modifier = Modifier.padding(top = Spacing.sm).then(listModifier)) { byChapter ->
+        val listState = rememberLazyListState(initialFirstVisibleItemIndex = ((if (byChapter) currentChapter else currentUpdate) - 3).coerceAtLeast(0))
+        LazyColumn(state = listState) {
+            if (byChapter) {
+                itemsIndexed(document.chapters, key = { i, _ -> "c$i" }) { i, chapter ->
+                    ContentsRow(
+                        title = chapter.title,
+                        detail = formatDate(chapter.time),
+                        indent = chapter.level > 1,
+                        selected = i == currentChapter,
+                    ) { onGo(chapter.block) }
+                }
+            } else {
+                itemsIndexed(document.updates, key = { i, _ -> "u$i" }) { i, update ->
+                    ContentsRow(
+                        title = formatDate(update.time),
+                        subtitle = update.preview ?: stringResource(R.string.reader_pictures),
+                        detail = pluralStringResource(R.plurals.reader_floors, update.floors, update.floors),
+                        selected = i == currentUpdate,
+                    ) { onGo(update.block) }
+                }
             }
-        } else {
-            itemsIndexed(document.updates, key = { i, _ -> "u$i" }) { i, update ->
-                ContentsRow(
-                    title = formatDate(update.time),
-                    subtitle = update.preview ?: stringResource(R.string.reader_pictures),
-                    detail = pluralStringResource(R.plurals.reader_floors, update.floors, update.floors),
-                    selected = i == currentUpdate,
-                ) { onGo(update.block) }
-            }
-        }
-        if (loading) {
-            item(key = "loading") {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().padding(Spacing.md)) {
-                    WavyLoader(color = colors.textSecondary)
+            if (loading) {
+                item(key = "loading") {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.motionItem(this).fillMaxWidth().padding(Spacing.md)) {
+                        WavyLoader(color = colors.textSecondary)
+                    }
                 }
             }
         }
@@ -890,11 +893,12 @@ private fun ContentsRow(
     onClick: () -> Unit,
 ) {
     val colors = ExtendedTheme.colors
+    val fill by animateColorAsState(if (selected) colors.chip else colors.chip.copy(alpha = 0f), Motion.snap(), label = "contentsRow")
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (selected) colors.chip else Color.Transparent, Corners.md)
+            .background(fill, Corners.md)
             .clickable(interactionSource = null, indication = PressFeedback.overlay(Corners.md), onClick = onClick)
             .semantics { this.selected = selected }
             .padding(start = if (indent) Spacing.xxl else Spacing.sm, end = Spacing.sm, top = Spacing.sm, bottom = Spacing.sm),
@@ -964,13 +968,13 @@ private fun TextSheet(style: ReaderStyle, onChange: (ReaderStyle) -> Unit, onDis
                         val chosen = style.page == paper
                         Box(
                             modifier = Modifier
+                                .roundPress { onChange(style.copy(page = paper)) }
                                 .size(40.dp)
-                                .clip(CircleShape)
-                                .background(paper.background)
+                                .background(paper.background, CircleShape)
                                 .border(if (chosen) 2.dp else 1.dp, if (chosen) colors.emphasis else paper.divider, CircleShape)
-                                .clickable(role = Role.RadioButton) { onChange(style.copy(page = paper)) }
                                 .semantics {
                                     contentDescription = label
+                                    role = Role.RadioButton
                                     selected = chosen
                                 },
                         )
@@ -993,17 +997,19 @@ private fun OptionRow(label: String, options: @Composable RowScope.() -> Unit) {
 private fun RowScope.Option(selected: Boolean, onClick: () -> Unit, content: @Composable (Color) -> Unit) {
     val colors = ExtendedTheme.colors
     val interaction = remember { MutableInteractionSource() }
+    val fill by animateColorAsState(if (selected) colors.emphasis else colors.chip, Motion.snap(), label = "optionFill")
+    val ink by animateColorAsState(if (selected) colors.onEmphasis else colors.text, Motion.snap(), label = "optionInk")
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .weight(1f)
             .pressScale(interaction)
             .heightIn(min = 40.dp)
-            .background(if (selected) colors.emphasis else colors.chip, Corners.full)
+            .background(fill, Corners.full)
             .clickable(interactionSource = interaction, indication = PressFeedback.overlay(Corners.full), role = Role.RadioButton, onClick = onClick)
             .semantics { this.selected = selected },
     ) {
-        content(if (selected) colors.onEmphasis else colors.text)
+        content(ink)
     }
 }
 
