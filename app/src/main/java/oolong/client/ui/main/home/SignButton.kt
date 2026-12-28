@@ -17,7 +17,10 @@ import androidx.compose.material.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.StrokeCap
@@ -33,6 +36,7 @@ import oolong.client.background.sign.SignProgress
 import oolong.client.ui.designsystem.ProvideContentColor
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.Symbols
+import oolong.core.designsystem.theme.LocalReduceMotion
 import oolong.core.designsystem.theme.Motion
 
 /**
@@ -55,6 +59,10 @@ internal fun SignButton(
             currentOnDoneShown()
         }
     }
+    // Kept as the ring leaves, once there is nothing being signed any more
+    var fraction by remember { mutableStateOf(signing?.fraction) }
+    if (signing != null) fraction = signing.fraction
+    val reduced = LocalReduceMotion.current
     val progress = when {
         signing == null -> null
         signing.total == null -> null
@@ -69,23 +77,25 @@ internal fun SignButton(
                 val color = LocalContentColor.current
                 AnimatedVisibility(
                     visible = running || done,
-                    enter = fadeIn(Motion.fadeIn()) + scaleIn(Motion.settle(), initialScale = 0.8f),
-                    exit = fadeOut(Motion.fadeOut()) + scaleOut(Motion.dismiss(), targetScale = 0.8f),
+                    enter = if (reduced) fadeIn(Motion.fadeIn()) else fadeIn(Motion.fadeIn()) + scaleIn(Motion.settle(Motion.ProgressThreshold), initialScale = 0.8f),
+                    exit = if (reduced) fadeOut(Motion.fadeOut()) else fadeOut(Motion.fadeOut()) + scaleOut(Motion.dismiss(Motion.ProgressThreshold), targetScale = 0.8f),
                 ) {
-                    val fraction = signing?.fraction
-                    if (fraction == null) {
-                        // The forums to sign aren't known yet
-                        CircularProgressIndicator(color = color, strokeWidth = RingStroke, modifier = Modifier.size(RingSize))
-                    } else {
-                        val shown by animateFloatAsState(fraction, Motion.settle(Motion.ProgressThreshold), label = "sign progress")
-                        CircularProgressIndicator(
-                            progress = shown,
-                            color = color,
-                            backgroundColor = color.copy(alpha = TrackAlpha),
-                            strokeWidth = RingStroke,
-                            strokeCap = StrokeCap.Round,
-                            modifier = Modifier.size(RingSize),
-                        )
+                    val known = fraction
+                    Crossfade(targetState = known != null, animationSpec = Motion.fadeIn(), label = "sign ring") { counted ->
+                        if (!counted) {
+                            // The forums to sign aren't known yet
+                            CircularProgressIndicator(color = color, strokeWidth = RingStroke, modifier = Modifier.size(RingSize))
+                        } else {
+                            val shown by animateFloatAsState(known ?: 0f, Motion.settle(Motion.ProgressThreshold), label = "sign progress")
+                            CircularProgressIndicator(
+                                progress = shown,
+                                color = color,
+                                backgroundColor = color.copy(alpha = TrackAlpha),
+                                strokeWidth = RingStroke,
+                                strokeCap = StrokeCap.Round,
+                                modifier = Modifier.size(RingSize),
+                            )
+                        }
                     }
                 }
                 val iconSize by animateDpAsState(if (running || done) RingedIconSize else IconSize, Motion.settle(), label = "sign icon")

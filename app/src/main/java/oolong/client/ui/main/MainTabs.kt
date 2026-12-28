@@ -34,6 +34,7 @@ import oolong.client.ui.components.LocalAccountActions
 import oolong.client.ui.components.LocalAllAccounts
 import oolong.client.ui.designsystem.Avatar
 import oolong.client.ui.designsystem.ContextMenuItem
+import oolong.client.ui.designsystem.badgeText
 import oolong.client.ui.designsystem.theme.Symbols
 import oolong.client.util.StringUtil
 
@@ -111,7 +112,7 @@ fun rememberMainTabItems(tabs: MainTabs): ImmutableList<NavigationItem> {
             title = { stringResource(id = R.string.title_notifications) },
             badge = messageCount > 0,
             // Past two figures the badge would outgrow the icon it sits on
-            badgeText = if (messageCount > 99) "99+" else "$messageCount",
+            badgeText = badgeText(messageCount),
             onClick = { tabs.messageCount = 0 },
         ),
         NavigationItem(

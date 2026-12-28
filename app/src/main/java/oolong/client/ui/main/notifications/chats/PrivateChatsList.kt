@@ -1,16 +1,12 @@
 package oolong.client.ui.main.notifications.chats
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,7 +18,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,7 +43,10 @@ import oolong.client.ui.components.relativeTime
 import oolong.client.ui.designsystem.Avatar
 import oolong.client.ui.designsystem.ConfirmDialog
 import oolong.client.ui.designsystem.ContextMenuItem
+import oolong.client.ui.designsystem.CountBadge
+import oolong.client.ui.designsystem.badgeText
 import oolong.client.ui.designsystem.longPressMenu
+import oolong.client.ui.designsystem.motionItem
 import oolong.client.ui.designsystem.plus
 import oolong.client.ui.designsystem.rememberDialogState
 import oolong.client.ui.designsystem.theme.ExtendedTheme
@@ -85,6 +83,8 @@ fun LazyListScope.privateChats(
         PrivateChatRow(
             chat = chat,
             menu = { listOf(ContextMenuItem(Symbols.Delete, deleteLabel, onClick = { onDelete(chat) })) },
+            // A conversation with a new message goes up to the top rather than jumping there
+            modifier = Modifier.motionItem(this),
         ) {
             onOpen(chat)
         }
@@ -125,12 +125,12 @@ fun FollowPrivateMessages(active: Boolean, sync: StateFlow<PrivateMessageSync>, 
 }
 
 @Composable
-private fun PrivateChatRow(chat: PrivateChat, menu: () -> List<ContextMenuItem>, onClick: () -> Unit) {
+private fun PrivateChatRow(chat: PrivateChat, menu: () -> List<ContextMenuItem>, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = ExtendedTheme.colors
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .longPressMenu(items = menu, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -149,7 +149,7 @@ private fun PrivateChatRow(chat: PrivateChat, menu: () -> List<ContextMenuItem>,
                 )
                 Text(text = relativeTime(chat.last.time), fontSize = 12.sp, color = colors.textSecondary, maxLines = 1)
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 // An unsent text shows in place of the last message, as the reply capsule shows one
                 if (chat.draft.isNotBlank()) {
                     Text(
@@ -158,6 +158,7 @@ private fun PrivateChatRow(chat: PrivateChat, menu: () -> List<ContextMenuItem>,
                         fontWeight = FontWeight.Medium,
                         color = colors.text,
                         maxLines = 1,
+                        modifier = Modifier.padding(end = 8.dp),
                     )
                 }
                 EmoticonText(
@@ -168,27 +169,10 @@ private fun PrivateChatRow(chat: PrivateChat, menu: () -> List<ContextMenuItem>,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (chat.unread > 0) UnreadCount(chat.unread)
+                CountBadge(text = badgeText(chat.unread), inset = Modifier.padding(start = 8.dp))
             }
         }
     }
-}
-
-@Composable
-private fun UnreadCount(count: Int) {
-    Text(
-        text = if (count > 99) "99+" else count.toString(),
-        modifier = Modifier
-            .heightIn(min = 18.dp)
-            .widthIn(min = 18.dp)
-            .background(ExtendedTheme.colors.emphasis, CircleShape)
-            .padding(horizontal = 5.dp),
-        color = androidx.compose.ui.graphics.Color.White,
-        fontSize = 11.sp,
-        lineHeight = 18.sp,
-        textAlign = TextAlign.Center,
-        fontWeight = FontWeight.Bold,
-    )
 }
 
 /** One line for the list: the text, or what kind of message it is. */

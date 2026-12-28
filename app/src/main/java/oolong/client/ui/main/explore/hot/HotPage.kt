@@ -329,7 +329,7 @@ private fun LazyListScope.forumsSection(
                     )
                 }
             }
-            if (rule.isNotEmpty()) Caption(text = rule)
+            if (rule.isNotEmpty()) Refocus(targetState = rule, contentAlignment = Alignment.CenterStart) { Caption(text = it) }
         }
     }
     itemsIndexed(forums, key = { index, _ -> "Forum_$index" }) { _, item ->
@@ -430,6 +430,7 @@ private fun HotThreadRow(
                 )
             }
             item.ranked.topic?.let { topic ->
+                val press = remember { MutableInteractionSource() }
                 Text(
                     text = "# ${topic.name}",
                     style = TextStyles.footnote,
@@ -438,8 +439,9 @@ private fun HotThreadRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .padding(top = 2.dp)
+                        .pressScale(press)
                         .background(ExtendedTheme.colors.accent.copy(alpha = 0.1f), Corners.xs)
-                        .clickable(interactionSource = null, indication = PressFeedback.overlay(Corners.xs)) { onOpenTopic(topic) }
+                        .clickable(interactionSource = press, indication = PressFeedback.overlay(Corners.xs)) { onOpenTopic(topic) }
                         .padding(horizontal = 6.dp, vertical = 1.dp),
                 )
             }

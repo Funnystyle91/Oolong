@@ -380,12 +380,15 @@ private fun CompactForumItemContent(item: FollowedForum) {
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
             )
-            if (item.signedIn) {
-                Spacer(modifier = Modifier.width(2.dp))
+            AnimatedVisibility(
+                visible = item.signedIn,
+                enter = fadeIn(Motion.fadeIn()) + expandHorizontally(Motion.settle()),
+                exit = fadeOut(Motion.fadeOut()) + shrinkHorizontally(Motion.dismiss()),
+            ) {
                 Icon(
                     imageVector = Symbols.Check,
                     contentDescription = stringResource(id = R.string.tip_signed),
-                    modifier = Modifier.size(11.dp),
+                    modifier = Modifier.padding(start = 2.dp).size(11.dp),
                     tint = ExtendedTheme.colors.onChip
                 )
             }

@@ -1,5 +1,7 @@
 package oolong.client.ui.main.explore
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -13,6 +15,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -36,6 +39,7 @@ import oolong.client.model.threadId
 import oolong.client.navigation.LocalNavigator
 import oolong.client.navigation.NewWindow
 import oolong.client.navigation.transition.PageOrigin
+import oolong.client.ui.designsystem.ContentSwap
 import oolong.client.ui.designsystem.ContextMenuItem
 import oolong.client.ui.designsystem.ContextMenuPreview
 import oolong.client.ui.designsystem.LocalContextMenus
@@ -51,6 +55,7 @@ import oolong.client.ui.thread.FirstPostContent
 import oolong.client.ui.thread.key
 import oolong.client.ui.thread.navigateToThread
 import oolong.client.ui.thread.query
+import oolong.core.designsystem.theme.Motion
 import javax.inject.Inject
 
 /** Storing a thread from its peek, and loading it meanwhile so that opening it shows it at once. */
@@ -197,11 +202,18 @@ fun ThreadPeek(
     val loaded by produceState<Post?>(null, thread) {
         if (thread.firstPostShort && thread.reply == null) loadFirstFloor?.invoke(this)?.collect { value = it }
     }
-    // The loaded floor's content, under what the card already showed of its author and time
+    // The loaded floor's content, under what the card already showed of its author and time: the
+    // abstract gives way to it as the peek grows to hold it
     val post = loaded?.let { known.copy(content = it.content) } ?: known
-    FirstPostContent(
-        post = post,
-        title = post.title,
-        modifier = modifier.fillMaxWidth().padding(vertical = 16.dp),
-    )
+    ContentSwap(
+        targetState = post,
+        contentKey = { it === known },
+        modifier = modifier.fillMaxWidth().animateContentSize(Motion.settle(IntSize.VisibilityThreshold)),
+    ) { shown ->
+        FirstPostContent(
+            post = shown,
+            title = shown.title,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+        )
+    }
 }

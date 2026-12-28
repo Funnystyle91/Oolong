@@ -1,17 +1,12 @@
 package oolong.client.ui.main
 
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.graphics.ExperimentalAnimationGraphicsApi
 import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
 import androidx.compose.animation.graphics.vector.AnimatedImageVector
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,7 +29,6 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
@@ -43,7 +37,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.selection.selectable
@@ -54,6 +47,7 @@ import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -89,7 +83,7 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -102,10 +96,10 @@ import kotlinx.coroutines.launch
 import oolong.client.R
 import oolong.client.ui.designsystem.ChromeStyle
 import oolong.client.ui.designsystem.ContextMenuItem
+import oolong.client.ui.designsystem.CountBadge
 import oolong.client.ui.designsystem.LocalChromeStyle
 import oolong.client.ui.designsystem.LocalContextMenus
 import oolong.client.ui.designsystem.OwnAvatar
-import oolong.client.ui.designsystem.Refocus
 import oolong.client.ui.designsystem.classicBarGlass
 import oolong.client.ui.designsystem.floatingGlass
 import oolong.client.ui.designsystem.glassLens
@@ -118,9 +112,7 @@ import oolong.client.ui.designsystem.rememberElasticPress
 import oolong.client.ui.designsystem.theme.ExtendedColors
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.Symbols
-import oolong.client.ui.designsystem.theme.White
 import oolong.core.designsystem.theme.Corners
-import oolong.core.designsystem.theme.LocalReduceMotion
 import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.PressFeedback
 import oolong.core.designsystem.theme.SmoothCornerShape
@@ -262,6 +254,21 @@ fun NavigationRail(
     }
 }
 
+/**
+ * [content] in an item's colour by how much of it the indicator at [position] covers, so colours
+ * pass from item to item with it. In steps too small to see, and only for the items it is near.
+ */
+@Composable
+private fun LensTint(position: () -> Float, index: Int, on: Color, off: Color, content: @Composable (Color) -> Unit) {
+    val at by rememberUpdatedState(position)
+    val covered by remember(index) {
+        derivedStateOf { ((1f - abs(at() - index)).coerceIn(0f, 1f) * TintSteps).roundToInt() / TintSteps }
+    }
+    content(androidx.compose.ui.graphics.lerp(off, on, covered))
+}
+
+private const val TintSteps = 24f
+
 /** An item's icon, animating to its selected form, with the item's badge on its corner. */
 @OptIn(ExperimentalAnimationGraphicsApi::class)
 @Composable
@@ -296,37 +303,17 @@ private fun NavItemIcon(
                 modifier = Modifier.size(24.dp),
             )
         }
-        // Pops in when something new comes, shrinks away once read, still showing its last count;
-        // a new count refocuses. A circle for one figure, a capsule as wide as the count needs for more
-        var badgeShown by remember { mutableStateOf("") }
-        if (navigationItem.badge) badgeShown = navigationItem.badgeText.orEmpty()
-        AnimatedVisibility(
-            visible = navigationItem.badge,
-            enter = if (LocalReduceMotion.current) fadeIn(Motion.fadeIn()) else BadgeEnter,
-            exit = if (LocalReduceMotion.current) fadeOut(Motion.fadeOut()) else BadgeExit,
+        CountBadge(
+            text = navigationItem.badgeText.orEmpty().takeIf { navigationItem.badge },
+            size = 14.dp,
+            padding = 3.dp,
+            style = TextStyle(fontSize = 10.sp, lineHeight = 14.sp),
             modifier = Modifier.align(Alignment.TopEnd),
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .heightIn(min = BadgeSize)
-                    .widthIn(min = BadgeSize)
-                    .background(color = ExtendedTheme.colors.emphasis, shape = CircleShape)
-                    .padding(horizontal = 3.dp),
-            ) {
-                Refocus(targetState = badgeShown) {
-                    Text(text = it, textAlign = TextAlign.Center, fontSize = 10.sp, lineHeight = 14.sp, color = White, maxLines = 1)
-                }
-            }
-        }
+        )
     }
 }
 
 private val AvatarRing = 1.5.dp
-
-private val BadgeSize = 14.dp
-private val BadgeEnter get() = fadeIn(Motion.fadeIn()) + scaleIn(Motion.pop(), initialScale = 0.4f)
-private val BadgeExit get() = fadeOut(Motion.fadeOut()) + scaleOut(Motion.dismiss(), targetScale = 0.4f)
 
 private val NavPillShape = SmoothCornerShape.Capsule
 private val NavPillPadding = 6.dp
@@ -457,8 +444,6 @@ fun FloatingNavBar(
         // Changes while the bar collapses, which a press during a scroll overlaps, so the
         // gesture reads it rather than restarting on it
         val gestureItemWidthPx by rememberUpdatedState(itemWidthPx)
-        // The item under the indicator, so colours follow it while it is dragged.
-        val highlighted by remember { androidx.compose.runtime.derivedStateOf { lens.value.roundToInt() } }
         val lensCapturing by remember { androidx.compose.runtime.derivedStateOf { indicatorDragged || lens.pressProgress > 0f } }
         val swellPx = with(density) { PillSwell.toPx() }
         val maxOverdragPx = with(density) { MaxOverdrag.toPx() }
@@ -521,7 +506,7 @@ fun FloatingNavBar(
                                         lit = press
                                     }
                                     fun settle() {
-                                        coroutineScope.launch { overdrag.animateTo(0f, OverdragSpring) }
+                                        coroutineScope.launch { overdrag.animateTo(0f, Motion.pop()) }
                                         lit?.let { touch.tryEmit(PressInteraction.Release(it)) }
                                         lit = null
                                     }
@@ -532,6 +517,7 @@ fun FloatingNavBar(
                                         lens.press()
                                         lens.glideTo(positionAt(downX).roundToInt().toFloat())
                                         var dragging = false
+                                        var over = indexAt(downX)
                                         var lastX = downX
                                         var released = false
                                         var releasedAt = 0L
@@ -559,6 +545,11 @@ fun FloatingNavBar(
                                             if (dragging) {
                                                 change.consume()
                                                 lens.follow(positionAt(lastX))
+                                                val at = positionAt(lastX).roundToInt()
+                                                if (at != over) {
+                                                    over = at
+                                                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                                }
                                                 // Past the first or last item, pulled after it as by a
                                                 // rubber band: the further, the harder
                                                 val reach = lastX / gestureItemWidthPx - 0.5f
@@ -637,9 +628,6 @@ fun FloatingNavBar(
                             navigationItems.fastForEachIndexed { index, navigationItem ->
                                 val selected = index == currentPosition
                                 val title = navigationItem.title(selected)
-                                val contentColor =
-                                    if (index == highlighted) ExtendedTheme.colors.emphasis
-                                    else themeColors.textSecondary
                                 Column(
                                     modifier = Modifier
                                         .size(width = itemWidth, height = itemHeight)
@@ -668,18 +656,20 @@ fun FloatingNavBar(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center,
                                 ) {
-                                    NavItemIcon(navigationItem, selected, title, contentColor)
-                                    if (fraction < 1f) {
-                                        Text(
-                                            text = title,
-                                            color = contentColor,
-                                            fontSize = 11.sp,
-                                            lineHeight = 14.sp,
-                                            maxLines = 1,
-                                            modifier = Modifier
-                                                .height(14.dp * (1f - fraction))
-                                                .graphicsLayer { alpha = 1f - fraction * 2f },
-                                        )
+                                    LensTint({ lens.value }, index, ExtendedTheme.colors.emphasis, themeColors.textSecondary) { contentColor ->
+                                        NavItemIcon(navigationItem, selected, title, contentColor)
+                                        if (fraction < 1f) {
+                                            Text(
+                                                text = title,
+                                                color = contentColor,
+                                                fontSize = 11.sp,
+                                                lineHeight = 14.sp,
+                                                maxLines = 1,
+                                                modifier = Modifier
+                                                    .height(14.dp * (1f - fraction))
+                                                    .graphicsLayer { alpha = 1f - fraction * 2f },
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -766,7 +756,8 @@ private fun ClassicNavBar(
             ClassicNavItem(
                 selected = selected,
                 title = title,
-                color = if (selected) ExtendedTheme.colors.emphasis else themeColors.textSecondary,
+                // With the pill that comes in behind it
+                color = animateColorAsState(if (selected) ExtendedTheme.colors.emphasis else themeColors.textSecondary, Motion.snap(), label = "item").value,
                 onClick = {
                     if (selected) onReselected(index) else onChangePosition(index)
                     item.onClick?.invoke()
@@ -858,7 +849,6 @@ private val PillSwell = 6.dp
  */
 private val MaxOverdrag = 48.dp
 private const val OverdragGive = 0.3f
-private val OverdragSpring = spring<Float>(dampingRatio = 0.55f, stiffness = 380f)
 
 @Immutable
 data class NavigationItem @OptIn(ExperimentalAnimationGraphicsApi::class) constructor(

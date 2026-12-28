@@ -2,6 +2,7 @@ package oolong.client.ui.main.notifications
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,17 +10,15 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.Icon
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,11 +43,14 @@ import oolong.client.navigation.NotificationsKey
 import oolong.client.navigation.ProvideNavigator
 import oolong.client.navigation.UserFollowsKey
 import oolong.client.ui.designsystem.BackNavigationIcon
+import oolong.client.ui.designsystem.CountBadge
 import oolong.client.ui.designsystem.GlassScaffold
 import oolong.client.ui.designsystem.GlassTopBar
 import oolong.client.ui.designsystem.GlassTopBarTitle
 import oolong.client.ui.designsystem.MyLazyColumn
 import oolong.client.ui.designsystem.PullRefresh
+import oolong.client.ui.designsystem.badgeText
+import oolong.client.ui.designsystem.motionItem
 import oolong.client.ui.designsystem.plus
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.main.MainTabs
@@ -62,6 +64,7 @@ import oolong.client.ui.main.notifications.likes.ReceivedLikesListPage
 import oolong.client.ui.main.notifications.list.NotificationsListPage
 import oolong.core.designsystem.theme.Corners
 import oolong.core.designsystem.theme.PressFeedback
+import oolong.core.designsystem.theme.pressScale
 
 /** The notification lists a [NotificationsKey] opens, by number, as links and notifications name them. */
 enum class NotificationList { Replies, Mentions, Likes }
@@ -179,6 +182,7 @@ fun NotificationsTab(
                         Text(
                             text = stringResource(R.string.private_chats_empty),
                             modifier = Modifier
+                                .motionItem(this)
                                 .fillMaxWidth()
                                 .padding(vertical = 32.dp),
                             fontSize = 14.sp,
@@ -230,9 +234,11 @@ private fun EntryButton(
     modifier: Modifier = Modifier,
 ) {
     val colors = ExtendedTheme.colors
+    val press = remember { MutableInteractionSource() }
     Column(
         modifier = modifier
-            .clickable(interactionSource = null, indication = PressFeedback.overlay(Corners.lg), role = Role.Button, onClick = onClick)
+            .pressScale(press)
+            .clickable(interactionSource = press, indication = PressFeedback.overlay(Corners.lg), role = Role.Button, onClick = onClick)
             .padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -246,24 +252,12 @@ private fun EntryButton(
             ) {
                 Icon(imageVector = icon, contentDescription = null, tint = colors.text, modifier = Modifier.size(26.dp))
             }
-            if (count > 0) {
-                Text(
-                    text = if (count > 99) "99+" else count.toString(),
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .offset(x = 6.dp, y = (-4).dp)
-                        .heightIn(min = 18.dp)
-                        .widthIn(min = 18.dp)
-                        .background(colors.emphasis, CircleShape)
-                        .padding(horizontal = 5.dp),
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    lineHeight = 18.sp,
-                    textAlign = TextAlign.Center,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                )
-            }
+            CountBadge(
+                text = badgeText(count),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 6.dp, y = (-4).dp),
+            )
         }
         Text(text = label, fontSize = 12.5.sp, color = colors.text, maxLines = 1)
     }

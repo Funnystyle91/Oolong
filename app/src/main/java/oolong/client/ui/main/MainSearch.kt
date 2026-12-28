@@ -59,6 +59,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.lerp
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.MeasureScope
@@ -99,6 +100,7 @@ import oolong.core.designsystem.theme.LocalReduceMotion
 import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.PressFeedback
 import oolong.core.designsystem.theme.SmoothCornerShape
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -129,8 +131,8 @@ class MainSearchState(open: Boolean) {
     var wantsFocus by mutableStateOf(false)
 
     /**
-     * With motion reduced the field doesn't stretch out of the button: it gets there in about the
-     * time a fade takes, so what shows is search fading in and out where it stands.
+     * With motion reduced the field doesn't stretch out of the button: the button fades out where
+     * it is and the field in where it goes, in about the time a fade takes.
      */
     var reduced = false
 
@@ -140,12 +142,12 @@ class MainSearchState(open: Boolean) {
         // The search content is composed and laid out, still unseen, a frame before the button
         // starts to stretch, so that work doesn't hold up the motion's first frame
         withFrameNanos {}
-        progress.animateTo(1f, if (reduced) Motion.fadeIn() else Motion.morph())
+        progress.animateTo(1f, if (reduced) Motion.fadeIn() else Motion.morph(Motion.ProgressThreshold))
     }
 
     suspend fun close() {
         open = false
-        progress.animateTo(0f, if (reduced) Motion.fadeOut() else Motion.dismiss())
+        progress.animateTo(0f, if (reduced) Motion.fadeOut() else Motion.dismiss(Motion.ProgressThreshold))
     }
 }
 
@@ -324,7 +326,14 @@ fun MainSearchField(
                         right = if (atTop) right else right - closeSpace,
                         bottom = bottom,
                     )
-                    lerp(state.buttonBounds.translate(-origin), field, state.progress.value)
+                    val button = state.buttonBounds.translate(-origin)
+                    val p = state.progress.value
+                    if (state.reduced) (if (p < 0.5f) button else field) else lerp(button, field, p)
+                }
+                // Through nothing on the way between the two
+                .graphicsLayer {
+                    compositingStrategy = CompositingStrategy.ModulateAlpha
+                    alpha = if (state.reduced) abs(state.progress.value * 2 - 1f) else 1f
                 }
                 .semantics { traversalIndex = -1f }
                 .floatingGlass(CapsuleShape, pressable = !state.open)
@@ -431,7 +440,7 @@ fun MainSearchField(
                     .graphicsLayer {
                         val p = state.progress.value
                         alpha = p
-                        scaleX = lerp(0.6f, 1f, p)
+                        scaleX = if (state.reduced) 1f else lerp(0.6f, 1f, p)
                         scaleY = scaleX
                     }
                     .floatingGlass(CapsuleShape, pressable = state.open)
