@@ -10,6 +10,7 @@ import oolong.client.arch.query.QueryClient
 import oolong.client.data.offline.OfflineThreads
 import oolong.client.model.BawuType
 import oolong.client.model.PostContent
+import oolong.client.model.ThreadSummary
 import oolong.core.network.TiebaUnknownException
 import oolong.core.network.post.PostRemoteDataSource
 import oolong.core.network.protos.Anti
@@ -39,7 +40,8 @@ import oolong.core.network.protos.User as ProtoUser
 class ThreadRepositoryTest {
     private val remote = mockk<ThreadRemoteDataSource>()
     private val postRemote = mockk<PostRemoteDataSource>(relaxed = true)
-    private val repository = ThreadRepository(remote, postRemote, { _, _ -> }, Dispatchers.Unconfined, QueryClient(CoroutineScope(Dispatchers.Unconfined)))
+    private val client = QueryClient(CoroutineScope(Dispatchers.Unconfined))
+    private val repository = ThreadRepository(remote, postRemote, { _, _ -> }, Dispatchers.Unconfined, client)
 
     private val lz = ProtoUser(id = 10, name = "lz", nameShow = "楼主", portrait = "p10", level_id = 12)
     private val replier = ProtoUser(id = 20, name = "replier", nameShow = "", portrait = "p20", level_id = 3)
@@ -75,6 +77,19 @@ class ThreadRepositoryTest {
         coEvery {
             remote.page(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
         } returns data
+    }
+
+    @Test
+    fun `the author's floors alone don't change how many replies the thread has`() = runTest {
+        respond(data(listOf(post(1, 1, lz))))
+        client.query<Unit, ThreadSummary>("shown", normalize = { Threads(it) }) {
+            repository.page(ThreadQuery(9_000), ThreadCursor.Number(0)).thread.summary
+        }.get(Unit)
+        respond(data(listOf(post(1, 1, lz)), thread = ThreadInfo(id = 9_000, title = "标题", author = lz, replyNum = 8, firstPostId = 1)))
+
+        val alone = repository.load(ThreadQuery(9_000, seeLz = true), ThreadCursor.Number(0))
+
+        assertEquals(69, alone.page?.thread?.replyCount)
     }
 
     @Test
