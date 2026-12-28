@@ -29,6 +29,7 @@ class EditProfileViewModelTest {
 
     private fun createViewModel() = EditProfileViewModel(
         repository = repository,
+        ownProfile = {},
         messages = object : MessageController {
             override fun show(message: Int, vararg args: Any) {
                 shown += message
@@ -81,7 +82,7 @@ class EditProfileViewModelTest {
 
         coVerify { repository.modifyProfile(profile, "新昵称", 2, "简介") }
         assertEquals(listOf<EditProfileEffect>(EditProfileEffect.Done), effects)
-        assertEquals(listOf(R.string.toast_success), shown)
+        assertEquals(listOf(R.string.toast_profile_saved), shown)
     }
 
     @Test

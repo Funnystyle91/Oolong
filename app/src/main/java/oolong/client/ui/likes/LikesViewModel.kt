@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -20,6 +21,7 @@ import oolong.client.arch.PagerState
 import oolong.client.arch.pager
 import oolong.client.arch.query.QueryClient
 import oolong.client.arch.query.pager
+import oolong.client.arch.tellFailedRefresh
 import oolong.client.data.thread.ThreadActions
 import oolong.client.data.thread.Threads
 import oolong.client.data.user.UserRepository
@@ -57,6 +59,11 @@ class LikesViewModel @Inject constructor(
         replyPager.flatMapLatest { it?.state ?: flowOf(PagerState()) },
         ::LikesState,
     ).stateIn(viewModelScope, SharingStarted.Eagerly, LikesState())
+
+    init {
+        threadPager.filterNotNull().flatMapLatest { it.state }.tellFailedRefresh(viewModelScope, messages)
+        replyPager.filterNotNull().flatMapLatest { it.state }.tellFailedRefresh(viewModelScope, messages)
+    }
 
     /** Starts loading [tab]'s list unless it already has. */
     fun open(tab: LikesTab) {

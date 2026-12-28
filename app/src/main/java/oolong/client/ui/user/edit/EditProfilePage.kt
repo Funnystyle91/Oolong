@@ -59,11 +59,13 @@ import oolong.client.ui.designsystem.ActionItem
 import oolong.client.ui.designsystem.Avatar
 import oolong.client.ui.designsystem.BackNavigationIcon
 import oolong.client.ui.designsystem.BaseTextField
+import oolong.client.ui.designsystem.ConfirmDialog
 import oolong.client.ui.designsystem.ContentSwap
 import oolong.client.ui.designsystem.CounterTextField
 import oolong.client.ui.designsystem.Dialog
 import oolong.client.ui.designsystem.DialogNegativeButton
 import oolong.client.ui.designsystem.IconButton
+import oolong.client.ui.designsystem.MyBackHandler
 import oolong.client.ui.designsystem.Refocus
 import oolong.client.ui.designsystem.Toolbar
 import oolong.client.ui.designsystem.WavyLoader
@@ -145,11 +147,22 @@ fun EditProfileScreen(
     onReload: () -> Unit = {},
 ) {
     val profile = state.profile
+    // Edits are not lost to a stray back
+    val discardDialog = rememberDialogState()
+    ConfirmDialog(
+        dialogState = discardDialog,
+        onConfirm = onBack,
+        confirmText = stringResource(id = R.string.editor_discard),
+        destructive = true,
+        title = { Text(text = stringResource(id = R.string.editor_discard_title)) },
+    )
+    val leave = { if (state.changed) discardDialog.show() else onBack() }
+    MyBackHandler(enabled = state.changed && !state.saving, onBack = leave)
     Scaffold(
         topBar = {
             Toolbar(
                 title = stringResource(id = R.string.title_activity_edit_profile),
-                navigationIcon = { BackNavigationIcon { onBack() } },
+                navigationIcon = { BackNavigationIcon { leave() } },
                 actions = {
                     AnimatedVisibility(visible = profile != null, enter = fadeIn(Motion.fadeIn()), exit = fadeOut(Motion.fadeOut())) {
                         // Saving, the button turns into the wait for the server
@@ -160,6 +173,7 @@ fun EditProfileScreen(
                                 ActionItem(
                                     icon = ImageVector.vectorResource(id = R.drawable.ic_round_save_24),
                                     contentDescription = stringResource(id = R.string.button_save_profile),
+                                    enabled = state.canSave,
                                     onClick = onSave,
                                 )
                             }
@@ -269,6 +283,7 @@ fun EditProfileCard(
                     modifier = Modifier
                         .background(color = Color(0x77000000))
                         .fillMaxSize(),
+                    enabled = !uploading && !loading,
                     onClick = {
                         onUploadPortrait?.invoke()
                     }

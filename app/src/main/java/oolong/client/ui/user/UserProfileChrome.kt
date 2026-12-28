@@ -348,11 +348,12 @@ internal fun UserProfileTabRow(
     modifier: Modifier = Modifier,
 ) {
     val coroutineScope = rememberCoroutineScope()
-    GlassTabRow(selectedTabIndex = pagerState.currentPage, pagerState = pagerState, modifier = modifier, fill = true) {
+    val select: (Int) -> Unit = { coroutineScope.launch { pagerState.animateScrollToPage(it) } }
+    GlassTabRow(selectedTabIndex = pagerState.currentPage, pagerState = pagerState, onSelect = select, modifier = modifier, fill = true) {
         pages.forEachIndexed { index, page ->
             GlassTab(
                 selected = pagerState.currentPage == index,
-                onClick = { coroutineScope.launch { pagerState.animateScrollToPage(index) } },
+                onClick = { select(index) },
                 text = { TabText(page.title(user), pagerState.currentPage == index) },
             )
         }

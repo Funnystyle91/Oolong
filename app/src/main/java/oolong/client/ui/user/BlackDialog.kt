@@ -1,7 +1,7 @@
 package oolong.client.ui.user
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,17 +20,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import oolong.client.R
+import oolong.client.data.error.userMessage
 import oolong.client.data.user.BlackSettings
 import oolong.client.ui.designsystem.CheckboxRowInset
 import oolong.client.ui.designsystem.ContentSwap
 import oolong.client.ui.designsystem.Dialog
 import oolong.client.ui.designsystem.DialogNegativeButton
 import oolong.client.ui.designsystem.DialogPositiveButton
+import oolong.client.ui.designsystem.TextButton
 import oolong.client.ui.designsystem.WavyLoader
 import oolong.client.ui.designsystem.rememberDialogState
 import oolong.client.ui.designsystem.theme.ExtendedTheme
@@ -40,12 +44,14 @@ import oolong.core.designsystem.theme.TextStyles
 
 /**
  * What to bar the user called [name] from, each on its own. Shows a spinner until [settings]
- * arrive, then starts from them.
+ * arrive, then starts from them; when they don't, why is in [error], with [onRetry] to ask again.
  */
 @Composable
 fun BlackDialog(
     name: String,
     settings: BlackSettings?,
+    error: Throwable?,
+    onRetry: () -> Unit,
     onSave: (BlackSettings) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -61,15 +67,32 @@ fun BlackDialog(
         title = { Text(text = stringResource(R.string.title_black_user, name)) },
         buttons = {
             val current = chosen
-            DialogPositiveButton(text = stringResource(R.string.button_save), enabled = current != null, onClick = { current?.let(onSave) })
+            DialogPositiveButton(text = stringResource(R.string.button_save), enabled = current != null && current != settings, onClick = { current?.let(onSave) })
             DialogNegativeButton(text = stringResource(R.string.button_cancel))
         },
     ) {
         // The boxes as they are now; while they come in, as they came
         ContentSwap(targetState = chosen, contentKey = { it != null }) { current ->
             if (current == null) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().heightIn(min = 144.dp)) {
-                    WavyLoader(modifier = Modifier.size(28.dp))
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 144.dp)
+                        .padding(horizontal = 24.dp),
+                ) {
+                    if (error == null) {
+                        WavyLoader(modifier = Modifier.size(28.dp))
+                    } else {
+                        Text(
+                            text = stringResource(R.string.toast_black_load_failed, error.userMessage(LocalContext.current)),
+                            style = TextStyles.bodyCompact,
+                            color = ExtendedTheme.colors.textSecondary,
+                            textAlign = TextAlign.Center,
+                        )
+                        TextButton(onClick = onRetry) { Text(text = stringResource(R.string.button_retry)) }
+                    }
                 }
             } else {
                 // The boxes, past the checkbox's own margin, in line with the title

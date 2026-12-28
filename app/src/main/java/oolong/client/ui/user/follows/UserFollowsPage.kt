@@ -37,8 +37,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import oolong.client.R
 import oolong.client.arch.LoadStatus
+import oolong.client.arch.MessageController
 import oolong.client.arch.PagerState
 import oolong.client.arch.pager
+import oolong.client.arch.tellFailedRefresh
 import oolong.client.data.user.UserRepository
 import oolong.client.model.ListedUser
 import oolong.client.navigation.LocalNavigator
@@ -81,6 +83,7 @@ data class UserFollowsState(
 class UserFollowsViewModel @AssistedInject constructor(
     @Assisted key: UserFollowsKey,
     repository: UserRepository,
+    messages: MessageController,
 ) : ViewModel() {
     private val uid = key.uid
     private val showingFans = MutableStateFlow(key.fans)
@@ -93,14 +96,13 @@ class UserFollowsViewModel @AssistedInject constructor(
     }.stateIn(viewModelScope, SharingStarted.Eagerly, UserFollowsState(fans = key.fans))
 
     init {
-        show(key.fans)
+        followPager.state.tellFailedRefresh(viewModelScope, messages)
+        fanPager.state.tellFailedRefresh(viewModelScope, messages)
     }
 
-    /** Shows the followers, or with [fans] false those followed, loading them the first time. */
+    /** Shows the followers, or with [fans] false those followed, as they were loaded. */
     fun show(fans: Boolean) {
         showingFans.value = fans
-        val pager = if (fans) fanPager else followPager
-        if (pager.state.value.refresh == LoadStatus.Idle) pager.refresh()
     }
 
     fun refresh() = (if (showingFans.value) fanPager else followPager).refresh()
@@ -181,7 +183,11 @@ private fun UserList(
     ) {
         val lazyListState = listState
         LoadMoreEffect(lazyListState, enabled = list.hasMore && list.append == LoadStatus.Idle, onLoadMore = onLoadMore)
-        PullRefresh(refreshing = false, onRefresh = {}, enabled = false, endPull = if (list.hasMore) EndPull.None else EndPull.Tease) {
+        PullRefresh(
+            refreshing = list.refresh == LoadStatus.Loading,
+            onRefresh = onRefresh,
+            endPull = if (list.hasMore) EndPull.None else EndPull.Tease,
+        ) {
             MyLazyColumn(state = lazyListState, contentPadding = contentPadding) {
                 items(list.items, key = { it.user.id }) { item ->
                     UserRow(item = item, onClick = { onOpen(item) })
