@@ -51,7 +51,7 @@
     <string name="editor_pick">点选</string>
     <string name="editor_pick_download">首次使用需下载约 %1$d MB</string>
     <string name="editor_pick_download_action">下载</string>
-    <string name="editor_pick_failed">下载失败</string>
+    <string name="editor_pick_failed">无法下载</string>
     <string name="editor_pick_retry">重试</string>
     <string name="editor_pick_downloading">正在下载 %1$d%%</string>
     <string name="editor_pick_looking">正在识别</string>

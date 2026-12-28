@@ -114,7 +114,7 @@
     <string name="private_chat_delete_confirm">Delete the chat with %1$s?</string>
     <string name="private_chat_delete_note">Its messages and pictures are removed from this device and cannot be recovered.</string>
     <string name="title_send_to_desktop">Add to home screen</string>
-    <string name="toast_send_to_desktop_success">Shortcut requested</string>
+    <string name="toast_send_to_desktop_success">Asked to add to the home screen</string>
     <string name="toast_send_to_desktop_failed">Couldn\'t create shortcut: %1$s</string>
     <string name="title_exit_account">Sign out</string>
     <string name="title_copy_bduss">Copy BDUSS</string>
@@ -141,9 +141,9 @@
     <string name="toast_top_forum_failed">Couldn\'t pin: %1$s</string>
     <string name="content_top">Pinned</string>
     <string name="title_forum_name">%1$s</string>
-    <string name="toast_sign_success">Checked in, +%1$s XP. You\'re #%2$s to check in today.</string>
+    <string name="toast_sign_success">Checked in, +%1$s XP, #%2$s today</string>
     <string name="button_sign_in">Check in</string>
-    <string name="toast_like_success">Followed. You\'re follower #%s.</string>
+    <string name="toast_like_success">Followed, follower #%s</string>
     <string name="tab_forum_latest">Latest</string>
     <string name="tab_forum_good">Featured</string>
     <string name="tab_forum_good_class">%1$s · %2$s</string>
@@ -174,7 +174,7 @@
     <string name="forum_stat_threads">Threads</string>
     <string name="forum_stat_signed_today">Checked in today</string>
     <string name="my_info_service_center">Service center</string>
-    <string name="toast_success">Done</string>
+    <string name="toast_success">Saved</string>
     <string name="toast_save_profile_failed">Couldn\'t save: %1$s</string>
     <string name="toast_upload_portrait_failed">Couldn\'t upload avatar: %1$s</string>
     <string name="toast_upload_portrait_success">Avatar updated</string>
@@ -217,7 +217,7 @@
     <string name="button_follow">Follow</string>
     <string name="button_unfollow">Unfollow</string>
     <string name="error_unknown">Unknown error</string>
-    <string name="error_network">Network connection failed</string>
+    <string name="error_network">Couldn\'t connect to the network</string>
     <string name="title_top_forum">Pinned</string>
     <string name="title_settings_read_habit">Browsing</string>
     <string name="settings_collect_thread_see_lz">Open in OP-only view</string>
@@ -376,8 +376,8 @@
     <string name="title_start_sign">Starting check-in</string>
     <string name="toast_oksign_start">Check-in started. See progress in notifications.</string>
     <string name="toast_msign_refused">Official check-in failed: %1$s. Checking in one by one.</string>
-    <string name="text_please_wait">One moment…</string>
-    <string name="title_loading_data">Loading data</string>
+    <string name="text_please_wait">Loading followed forums</string>
+    <string name="title_loading_data">Preparing to check in</string>
     <string name="text_oksign_no_signable">No forums to check in to</string>
     <string name="title_forum_info">About this forum</string>
     <string name="settings_forum_fab_function">Floating button</string>
@@ -558,7 +558,7 @@
     <string name="delete_store_failure">Couldn\'t remove from Saved: %s</string>
     <string name="delete_history_failure">Couldn\'t delete history: %s</string>
     <string name="delete_history_success">History deleted</string>
-    <string name="error_tip">Something went wrong</string>
+    <string name="error_tip">Couldn\'t load</string>
     <string name="insert_emotions">Insert emoticon</string>
     <string name="send_reply">Send reply</string>
     <string name="insert_photo">Insert image</string>
@@ -774,7 +774,7 @@
     <string name="title_disliked_forums">Forums hidden from For you</string>
     <string name="disliked_forums_empty">No hidden forums</string>
     <string name="btn_cancel_dislike">Unhide</string>
-    <string name="toast_cancel_dislike_failed">Couldn\'t unhide %1$s</string>
+    <string name="toast_cancel_dislike_failed">Couldn\'t unhide: %1$s</string>
     <string name="title_privacy_settings">Privacy</string>
     <string name="title_black_list">Blacklist</string>
     <string name="black_list_empty">Nobody is blacklisted</string>
@@ -782,7 +782,7 @@
     <string name="black_list_interact">No interaction</string>
     <string name="black_list_chat">No messages</string>
     <string name="btn_remove_black">Remove</string>
-    <string name="toast_remove_black_failed">Couldn\'t remove from the blacklist %1$s</string>
+    <string name="toast_remove_black_failed">Couldn\'t remove from the blacklist: %1$s</string>
     <string name="settings_blocked_fold">Collapse to one line</string>
     <string name="settings_blocked_hide">Hide completely</string>
     <plurals name="rules_count">
@@ -1152,7 +1152,7 @@
     <string name="value_not_allowed">Not allowed</string>
     <string name="title_auto_sign_last">Last check-in</string>
     <string name="value_auto_sign_never">None yet</string>
-    <string name="value_auto_sign_failed">%1$s · Failed</string>
+    <string name="value_auto_sign_failed">%1$s · Not completed</string>
     <string name="value_auto_sign_done">%1$s · %2$d/%3$d</string>
     <string name="title_exact_alarms">Alarms &amp; reminders</string>
     <string name="title_auto_start">Autostart</string>

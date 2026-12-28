@@ -4,7 +4,7 @@
     <string name="photo_extract_download">About %1$d MB to download to extract text</string>
     <string name="photo_download">Download</string>
     <string name="photo_downloading">Downloading %1$d%%</string>
-    <string name="photo_download_failed">Download failed</string>
+    <string name="photo_download_failed">Couldn\'t download</string>
     <string name="photo_retry">Retry</string>
     <string name="photo_reading">Reading text</string>
     <string name="photo_go_to_floor">Its floor</string>

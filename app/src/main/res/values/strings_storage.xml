@@ -19,8 +19,8 @@
     <string name="storage_text_used">用于提取文字、自动打码、点选打码</string>
     <string name="storage_region_used">用于点选打码</string>
     <string name="storage_not_downloaded">未下载</string>
-    <string name="storage_downloading">下载中 %1$d%%</string>
-    <string name="storage_download_failed">下载失败</string>
+    <string name="storage_downloading">正在下载 %1$d%%</string>
+    <string name="storage_download_failed">无法下载</string>
     <string name="storage_download_confirm">下载%1$s？</string>
     <string name="storage_download_note">大小约 %1$s。</string>
     <string name="storage_download">下载</string>
