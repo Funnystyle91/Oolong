@@ -9,7 +9,6 @@ import dagger.assisted.AssistedInject
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
-import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableMap
@@ -29,6 +28,7 @@ import oolong.client.arch.LoadStatus
 import oolong.client.arch.MessageController
 import oolong.client.arch.Pager
 import oolong.client.arch.PagerState
+import oolong.client.arch.holding
 import oolong.client.arch.pager
 import oolong.client.data.block.BlockPlace
 import oolong.client.data.block.BlockRuleSource
@@ -51,8 +51,8 @@ data class ForumSearchPostState(
     val list: PagerState<SearchedPost> = PagerState(refresh = LoadStatus.Loading),
     /** What block rules say of the results, by [SearchedPost.key]; those they let through are left out. */
     val blocks: ImmutableMap<String, BlockVerdict> = persistentMapOf(),
-    /** The keywords searched for in this forum. */
-    val history: ImmutableList<SearchHistoryItem> = persistentListOf(),
+    /** The keywords searched for in this forum; null until they are read. */
+    val history: ImmutableList<SearchHistoryItem>? = null,
 )
 
 /** Searching one forum's threads and replies. */
@@ -70,6 +70,9 @@ class ForumSearchPostViewModel @AssistedInject constructor(
     private val local = MutableStateFlow(Local())
     private val pager = MutableStateFlow<Pager<Int, SearchedPost>?>(null)
 
+    /** What was found in the order chosen before, or of all kinds, to show until what is asked for now comes. */
+    private var before = PagerState<SearchedPost>()
+
     private data class Local(
         val keyword: String = "",
         val order: ForumSearchOrder = ForumSearchOrder.Newest,
@@ -79,7 +82,7 @@ class ForumSearchPostViewModel @AssistedInject constructor(
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<ForumSearchPostState> = combine(
         local,
-        pager.flatMapLatest { it?.state ?: flowOf(PagerState(refresh = LoadStatus.Loading)) },
+        pager.flatMapLatest { it?.state?.holding(before) ?: flowOf(PagerState(refresh = LoadStatus.Loading)) },
         repository.forumHistory(forumName),
         blockRuleSource.rules,
     ) { local, list, history, rules ->
@@ -107,10 +110,15 @@ class ForumSearchPostViewModel @AssistedInject constructor(
             return
         }
         viewModelScope.launch { runCatching { repository.remember(trimmed, forumName) } }
+        before = PagerState()
         load()
     }
 
-    fun refresh() = load()
+    fun refresh() {
+        // What was found stays in place while it loads again, as on any list pulled to refresh
+        val current = pager.value
+        if (current != null) current.refresh() else load()
+    }
 
     fun loadMore() {
         pager.value?.loadMore()
@@ -118,12 +126,14 @@ class ForumSearchPostViewModel @AssistedInject constructor(
 
     fun setOrder(order: ForumSearchOrder) {
         if (order == local.value.order) return
+        before = state.value.list
         local.update { it.copy(order = order) }
         load()
     }
 
     fun setOnlyThreads(onlyThreads: Boolean) {
         if (onlyThreads == local.value.onlyThreads) return
+        before = state.value.list
         local.update { it.copy(onlyThreads = onlyThreads) }
         load()
     }

@@ -51,6 +51,7 @@ import oolong.client.ui.components.ContentImage
 import oolong.client.ui.components.relativeTime
 import oolong.client.ui.designsystem.BackNavigationIcon
 import oolong.client.ui.designsystem.ConfirmDialog
+import oolong.client.ui.designsystem.ContentSwap
 import oolong.client.ui.designsystem.ContextMenuItem
 import oolong.client.ui.designsystem.GlassScaffold
 import oolong.client.ui.designsystem.GlassTopBar
@@ -104,31 +105,34 @@ fun DraftsPage(
         },
     ) { padding ->
         val list = drafts ?: return@GlassScaffold
-        if (list.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text(text = stringResource(id = R.string.drafts_empty), style = TextStyles.label, color = ExtendedTheme.colors.textSecondary)
+        // Deleting the last one leaves the page to the empty state
+        ContentSwap(targetState = list, modifier = Modifier.fillMaxSize(), contentKey = { it.isEmpty() }) { list ->
+            if (list.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                    Text(text = stringResource(id = R.string.drafts_empty), style = TextStyles.label, color = ExtendedTheme.colors.textSecondary)
+                }
+                return@ContentSwap
             }
-            return@GlassScaffold
-        }
-        val keepEditing = stringResource(id = R.string.editor_keep_editing)
-        val deleteLabel = stringResource(id = R.string.title_delete)
-        MyLazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = padding) {
-            items(list, key = { it.key }) { draft ->
-                val open = { navigator.navigate(draft.destination()) }
-                DraftRow(
-                    draft = draft,
-                    onOpen = open,
-                    menu = {
-                        listOf(
-                            ContextMenuItem(Symbols.Edit, keepEditing) { open() },
-                            ContextMenuItem(Symbols.Delete, deleteLabel) {
-                                deleting = draft.key
-                                deleteDialog.show()
-                            },
-                        )
-                    },
-                    modifier = Modifier.motionItem(this),
-                )
+            val keepEditing = stringResource(id = R.string.editor_keep_editing)
+            val deleteLabel = stringResource(id = R.string.title_delete)
+            MyLazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = padding) {
+                items(list, key = { it.key }) { draft ->
+                    val open = { navigator.navigate(draft.destination()) }
+                    DraftRow(
+                        draft = draft,
+                        onOpen = open,
+                        menu = {
+                            listOf(
+                                ContextMenuItem(Symbols.Edit, keepEditing) { open() },
+                                ContextMenuItem(Symbols.Delete, deleteLabel) {
+                                    deleting = draft.key
+                                    deleteDialog.show()
+                                },
+                            )
+                        },
+                        modifier = Modifier.motionItem(this),
+                    )
+                }
             }
         }
     }

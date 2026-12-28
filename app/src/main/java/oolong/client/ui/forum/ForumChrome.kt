@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -208,8 +209,9 @@ private fun ForumHeaderDetails(
             ForumStat(forum.memberCount.getShortNumString(), stringResource(id = R.string.forum_stat_members))
             Spacer(modifier = Modifier.width(24.dp))
             ForumStat(forum.threadCount.getShortNumString(), stringResource(id = R.string.forum_stat_threads))
-            // Following swaps today's sign-ins for the viewer's level; both fade where they are
-            AnimatedVisibility(visible = !forum.liked, enter = StatEnter, exit = StatExit) {
+            // Following swaps today's sign-ins for the viewer's level; both fade where they are, the
+            // sign-ins giving up their room as they go so the level isn't pressed by it
+            AnimatedVisibility(visible = !forum.liked, enter = StatEnter, exit = StatExit + shrinkHorizontally(Motion.dismiss())) {
                 Row {
                     Spacer(modifier = Modifier.width(24.dp))
                     ForumStat(forum.todaySignCount.getShortNumString(), stringResource(id = R.string.forum_stat_signed_today))

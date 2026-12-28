@@ -1,8 +1,13 @@
 package oolong.client.ui.search
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateBounds
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -45,6 +50,7 @@ import oolong.client.R
 import oolong.client.model.SearchHistoryItem
 import oolong.client.ui.designsystem.Button
 import oolong.client.ui.designsystem.Refocus
+import oolong.client.ui.designsystem.Reveal
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.Symbols
 import oolong.client.ui.designsystem.theme.TiebaLiteTheme
@@ -55,125 +61,135 @@ import oolong.core.designsystem.theme.pressScale
 
 /**
  * The keywords searched for before, as chips: the first [CollapsedCount] until the user expands
- * them. A chip searches again; a long press forgets it.
+ * them. A chip searches again; a long press forgets it. Null [searchHistories] aren't read yet.
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun SearchHistoryList(
-    searchHistories: ImmutableList<SearchHistoryItem>,
+    searchHistories: ImmutableList<SearchHistoryItem>?,
     onSearchHistoryClick: (SearchHistoryItem) -> Unit,
     onDelete: (SearchHistoryItem) -> Unit = {},
     onClear: () -> Unit = {},
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    val hasItem = searchHistories.isNotEmpty()
-    val hasMore = searchHistories.size > CollapsedCount
-    val showItem = remember(expanded, hasMore, searchHistories) {
-        if (!expanded && hasMore) searchHistories.take(CollapsedCount) else searchHistories
+    val histories = searchHistories.orEmpty()
+    val hasItem = histories.isNotEmpty()
+    val hasMore = histories.size > CollapsedCount
+    val showItem = remember(expanded, hasMore, histories) {
+        if (!expanded && hasMore) histories.take(CollapsedCount) else histories
     }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-    ) {
-        Row(
+    // Read from storage just after the page opens, the first ones are there with it; only what
+    // changes from then on moves
+    key(searchHistories != null) {
+        Column(
             modifier = Modifier
-                .padding(horizontal = 16.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .fillMaxWidth()
         ) {
-            Text(
-                text = stringResource(id = R.string.title_search_history),
+            Row(
                 modifier = Modifier
-                    .weight(1f),
-                style = MaterialTheme.typography.subtitle1
-            )
-            if (hasItem) {
-                Text(
-                    text = stringResource(id = R.string.button_clear_all),
-                    modifier = Modifier.clickable(onClick = onClear),
-                    style = MaterialTheme.typography.button
-                )
-            }
-        }
-        // One deleted, the rest glide to their new places rather than jumping there
-        LookaheadScope {
-            FlowRow(
-                modifier = Modifier
-                    .padding(horizontal = 16.dp)
-                    .animateContentSize(Motion.settle()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                showItem.fastForEach { searchHistory ->
-                    key(searchHistory.keyword) {
-                        val press = remember { MutableInteractionSource() }
-                        Box(
-                            modifier = Modifier
-                                .animateBounds(this@LookaheadScope, boundsTransform = { _, _ -> Motion.settle() })
-                                .pressScale(press)
-                                .padding(bottom = 8.dp)
-                                .background(ExtendedTheme.colors.chip, Corners.full)
-                                .combinedClickable(
-                                    interactionSource = press,
-                                    indication = PressFeedback.overlay(Corners.full),
-                                    onClick = { onSearchHistoryClick(searchHistory) },
-                                    onLongClickLabel = stringResource(R.string.title_delete),
-                                    onLongClick = { onDelete(searchHistory) }
+                Text(
+                    text = stringResource(id = R.string.title_search_history),
+                    modifier = Modifier
+                        .weight(1f),
+                    style = MaterialTheme.typography.subtitle1
+                )
+                AnimatedVisibility(visible = hasItem, enter = fadeIn(Motion.fadeIn()), exit = fadeOut(Motion.fadeOut())) {
+                    Text(
+                        text = stringResource(id = R.string.button_clear_all),
+                        modifier = Modifier.clickable(onClick = onClear),
+                        style = MaterialTheme.typography.button
+                    )
+                }
+            }
+            // One deleted, the rest glide to their new places rather than jumping there
+            LookaheadScope {
+                FlowRow(
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp)
+                        .animateContentSize(Motion.settle()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    showItem.fastForEach { searchHistory ->
+                        key(searchHistory.keyword) {
+                            val press = remember { MutableInteractionSource() }
+                            Box(
+                                modifier = Modifier
+                                    .animateBounds(this@LookaheadScope, boundsTransform = { _, _ -> Motion.settle() })
+                                    .pressScale(press)
+                                    .padding(bottom = 8.dp)
+                                    .background(ExtendedTheme.colors.chip, Corners.full)
+                                    .combinedClickable(
+                                        interactionSource = press,
+                                        indication = PressFeedback.overlay(Corners.full),
+                                        onClick = { onSearchHistoryClick(searchHistory) },
+                                        onLongClickLabel = stringResource(R.string.title_delete),
+                                        onLongClick = { onDelete(searchHistory) }
+                                    )
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = searchHistory.keyword
                                 )
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
-                        ) {
+                            }
+                        }
+                    }
+                }
+            }
+            Reveal(Unit.takeIf { hasMore }) {
+                Button(
+                    onClick = { expanded = !expanded },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.textButtonColors(
+                        backgroundColor = Color.Transparent,
+                        contentColor = ExtendedTheme.colors.text
+                    )
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        // The arrow turns over rather than being swapped, and the words refocus
+                        val turned by animateFloatAsState(if (expanded) 180f else 0f, Motion.settle(), label = "historyArrow")
+                        Icon(
+                            imageVector = Symbols.ExpandMore,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(16.dp)
+                                .graphicsLayer { rotationZ = turned }
+                        )
+                        Refocus(targetState = expanded) { shown ->
                             Text(
-                                text = searchHistory.keyword
+                                text = stringResource(
+                                    id = if (shown) R.string.button_expand_less_history else R.string.button_expand_more_history
+                                ),
+                                style = MaterialTheme.typography.button,
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
                 }
             }
-        }
-        if (hasMore) {
-            Button(
-                onClick = { expanded = !expanded },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.textButtonColors(
-                    backgroundColor = Color.Transparent,
-                    contentColor = ExtendedTheme.colors.text
-                )
+            // Comes in as the keywords leave
+            AnimatedVisibility(
+                visible = searchHistories != null && !hasItem,
+                enter = fadeIn(Motion.fadeIn()) + expandVertically(Motion.settle(), expandFrom = Alignment.Top),
+                exit = fadeOut(Motion.fadeOut()) + shrinkVertically(Motion.dismiss(), shrinkTowards = Alignment.Top),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    // The arrow turns over rather than being swapped, and the words refocus
-                    val turned by animateFloatAsState(if (expanded) 180f else 0f, Motion.settle(), label = "historyArrow")
-                    Icon(
-                        imageVector = Symbols.ExpandMore,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(16.dp)
-                            .graphicsLayer { rotationZ = turned }
+                    Text(
+                        text = stringResource(id = R.string.tip_empty),
+                        color = ExtendedTheme.colors.textDisabled,
+                        fontSize = 16.sp
                     )
-                    Refocus(targetState = expanded) { shown ->
-                        Text(
-                            text = stringResource(
-                                id = if (shown) R.string.button_expand_less_history else R.string.button_expand_more_history
-                            ),
-                            style = MaterialTheme.typography.button,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
                 }
-            }
-        }
-        if (!hasItem) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = stringResource(id = R.string.tip_empty),
-                    color = ExtendedTheme.colors.textDisabled,
-                    fontSize = 16.sp
-                )
             }
         }
     }

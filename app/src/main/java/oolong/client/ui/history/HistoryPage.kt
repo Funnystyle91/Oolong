@@ -188,11 +188,14 @@ fun HistoryScreen(
         topBar = {
             // One bar for browsing and choosing: its title, button and actions refocus in place
             val choosing = selected != null
+            // What was chosen last, shown while the bar turns back
+            var last by remember { mutableStateOf(emptySet<Long>()) }
+            if (selected != null) last = selected
             GlassTopBar(
                 title = {
                     Refocus(targetState = choosing) { now ->
                         if (now) {
-                            val count = selected?.size ?: 0
+                            val count = last.size
                             Refocus(targetState = count) {
                                 Text(text = pluralStringResource(id = R.plurals.history_selected, it, it))
                             }
@@ -238,7 +241,7 @@ fun HistoryScreen(
                 actions = {
                     Refocus(targetState = choosing) { now ->
                         if (now) {
-                            val chosen = selected.orEmpty()
+                            val chosen = last
                             val shown = state.list(tab).sections.sumOf { it.entries.size }
                             val allChosen = shown > 0 && state.list(tab).sections.all { section -> section.entries.all { it.id in chosen } }
                             TextButton(onClick = { onSelectAll(tab) }) {
@@ -341,9 +344,9 @@ private fun DeleteSelectedButton(visible: Boolean, count: Int, onClick: () -> Un
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
-                    // Always answering presses, so its glass keeps the same modifiers while the count
-                    // comes and goes; with nothing chosen the click is off and no press comes
-                    .floatingGlass(Corners.full, pressable = true)
+                    // Always pressable, so its glass keeps the same modifiers while the count comes
+                    // and goes; with nothing chosen it doesn't answer
+                    .floatingGlass(Corners.full, pressable = true, answering = count > 0)
                     .clickable(
                         interactionSource = interactionSource,
                         // The glass answers the press itself
@@ -356,12 +359,14 @@ private fun DeleteSelectedButton(visible: Boolean, count: Int, onClick: () -> Un
                 val color by animateColorAsState(if (count > 0) MaterialTheme.colors.error else ExtendedTheme.colors.textDisabled, Motion.settle(), label = "deleteColor")
                 Icon(imageVector = Symbols.Delete, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = pluralStringResource(id = R.plurals.history_delete_selected, count, count),
-                    color = color,
-                    style = TextStyles.label,
-                    fontWeight = FontWeight.Bold,
-                )
+                Refocus(targetState = count) {
+                    Text(
+                        text = pluralStringResource(id = R.plurals.history_delete_selected, it, it),
+                        color = color,
+                        style = TextStyles.label,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
         }
     }

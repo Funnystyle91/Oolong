@@ -1,5 +1,6 @@
 package oolong.client.ui.forum.searchpost
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,9 +16,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -62,6 +65,8 @@ import oolong.client.ui.main.MainSearchField
 import oolong.client.ui.main.mainSearchPadding
 import oolong.client.ui.main.rememberOpenSearchState
 import oolong.client.ui.search.SearchHistoryList
+import oolong.client.ui.search.thread.HeldAlpha
+import oolong.core.designsystem.theme.Motion
 
 @Composable
 fun ForumSearchPostPage(
@@ -183,13 +188,18 @@ fun ForumSearchPostScreen(
                         onReload = onRefresh,
                         errorScreen = { ErrorScreen(error = error) }
                     ) {
-                        // Each search and each tab starts from the top
-                        val lazyListState = key(state.keyword, state.onlyThreads, state.order) { rememberLazyListState() }
-                        LoadMoreEffect(lazyListState, enabled = list.hasMore && list.append == LoadStatus.Idle, onLoadMore = onLoadMore)
+                        // Each search and each tab starts from the top, once what it found takes the
+                        // place of what is dimmed
+                        val asked = Triple(state.keyword, state.onlyThreads, state.order)
+                        val listed = remember { arrayOf(asked) }
+                        if (!list.held) listed[0] = asked
+                        val dim = animateFloatAsState(if (list.held) HeldAlpha else 1f, Motion.settle(Motion.ProgressThreshold), label = "searchSwitching")
+                        val lazyListState = key(listed[0]) { rememberLazyListState() }
+                        LoadMoreEffect(lazyListState, enabled = !list.held && list.hasMore && list.append == LoadStatus.Idle, onLoadMore = onLoadMore)
                         PullRefresh(
-                            refreshing = isRefreshing,
+                            refreshing = isRefreshing && !list.held,
                             onRefresh = onRefresh,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = dim.value },
                             indicatorTop = paddingValues.calculateTopPadding(),
                             endPull = if (list.hasMore) EndPull.None else EndPull.Tease,
                         ) {

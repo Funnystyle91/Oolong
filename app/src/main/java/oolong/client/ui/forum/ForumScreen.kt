@@ -51,6 +51,7 @@ import oolong.client.ui.designsystem.ContentSwap
 import oolong.client.ui.designsystem.EndPull
 import oolong.client.ui.designsystem.GlassScaffold
 import oolong.client.ui.designsystem.GlassTopBarRowHeight
+import oolong.client.ui.designsystem.InPlaceSwap
 import oolong.client.ui.designsystem.LocalChromePadding
 import oolong.client.ui.designsystem.LocalPageAccent
 import oolong.client.ui.designsystem.PullRefresh
@@ -89,8 +90,8 @@ fun ForumScreen(
     fab: ForumFab = ForumFab.Refresh,
     scaffoldState: ScaffoldState = rememberScaffoldState(),
 ) {
-    // Placeholders give way to the forum by refocusing, laid out as it is
-    ContentSwap(targetState = state.forum == null, modifier = modifier) { loading ->
+    // Placeholders give way to the forum, laid out as it is
+    InPlaceSwap(targetState = state.forum == null, modifier = modifier) { loading ->
         val forum = state.forum
         if (loading || forum == null) {
             ForumLoading(state, onEvent, Modifier)
@@ -303,27 +304,29 @@ private fun ForumLoading(state: ForumState, onEvent: (ForumEvent) -> Unit, modif
         },
     ) { contentPadding ->
         val error = state.firstLoad as? LoadStatus.Error
-        if (error != null) {
-            StateScreen(
-                isEmpty = true,
-                isError = true,
-                isLoading = false,
-                onReload = { onEvent(ForumEvent.Refresh) },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(contentPadding),
-            ) {}
-        } else {
-            Column(modifier = Modifier.padding(contentPadding)) {
-                ForumHeaderPlaceholder(
-                    forumName = state.forumName,
-                    loggedIn = state.loggedIn,
+        ContentSwap(targetState = error != null, modifier = Modifier.fillMaxSize()) { failed ->
+            if (failed) {
+                StateScreen(
+                    isEmpty = true,
+                    isError = true,
+                    isLoading = false,
+                    onReload = { onEvent(ForumEvent.Refresh) },
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                )
-                ForumTabRowPlaceholder()
-                repeat(4) { FeedCardPlaceholder() }
+                        .fillMaxSize()
+                        .padding(contentPadding),
+                ) {}
+            } else {
+                Column(modifier = Modifier.padding(contentPadding)) {
+                    ForumHeaderPlaceholder(
+                        forumName = state.forumName,
+                        loggedIn = state.loggedIn,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                    )
+                    ForumTabRowPlaceholder()
+                    repeat(4) { FeedCardPlaceholder() }
+                }
             }
         }
     }

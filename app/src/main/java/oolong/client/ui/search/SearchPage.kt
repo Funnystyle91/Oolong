@@ -84,6 +84,7 @@ import oolong.client.ui.search.user.SearchUserList
 import oolong.core.designsystem.theme.Corners
 import oolong.core.designsystem.theme.PressFeedback
 import oolong.core.designsystem.theme.SmoothCornerShape
+import oolong.core.designsystem.theme.pressScale
 
 @Immutable
 data class SearchPageItem(
@@ -215,6 +216,7 @@ fun SearchScreen(
                 SearchThreadResults(
                     list = state.threads,
                     keyword = state.keyword,
+                    order = state.order,
                     onRefresh = { onRefreshTab(SearchTab.Threads) },
                     onLoadMore = onLoadMoreThreads,
                     onOpen = onOpenThread,
@@ -453,10 +455,12 @@ private fun SearchTopBar(
             )
         },
         prependIcon = {
+            val press = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
+                    .pressScale(press)
                     .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
+                        interactionSource = press,
                         indication = PressFeedback.overlay(Corners.full),
                         role = Role.Button,
                         onClick = onBack

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.Checkbox
 import androidx.compose.material.CheckboxDefaults
-import androidx.compose.material.CircularProgressIndicator
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,9 +27,11 @@ import kotlinx.coroutines.flow.first
 import oolong.client.R
 import oolong.client.data.user.BlackSettings
 import oolong.client.ui.designsystem.CheckboxRowInset
+import oolong.client.ui.designsystem.ContentSwap
 import oolong.client.ui.designsystem.Dialog
 import oolong.client.ui.designsystem.DialogNegativeButton
 import oolong.client.ui.designsystem.DialogPositiveButton
+import oolong.client.ui.designsystem.WavyLoader
 import oolong.client.ui.designsystem.rememberDialogState
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.core.designsystem.theme.Corners
@@ -60,21 +61,23 @@ fun BlackDialog(
         title = { Text(text = stringResource(R.string.title_black_user, name)) },
         buttons = {
             val current = chosen
-            if (current != null) DialogPositiveButton(text = stringResource(R.string.button_save), onClick = { onSave(current) })
+            DialogPositiveButton(text = stringResource(R.string.button_save), enabled = current != null, onClick = { current?.let(onSave) })
             DialogNegativeButton(text = stringResource(R.string.button_cancel))
         },
     ) {
-        val current = chosen
-        if (current == null) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().heightIn(min = 144.dp)) {
-                CircularProgressIndicator(color = ExtendedTheme.colors.accent, modifier = Modifier.size(28.dp))
-            }
-        } else {
-            // The boxes, past the checkbox's own margin, in line with the title
-            Column(modifier = Modifier.padding(horizontal = CheckboxRowInset)) {
-                BarRow(stringResource(R.string.black_follow), current.follow) { chosen = current.copy(follow = it) }
-                BarRow(stringResource(R.string.black_interact), current.interact) { chosen = current.copy(interact = it) }
-                BarRow(stringResource(R.string.black_chat), current.chat) { chosen = current.copy(chat = it) }
+        // The boxes as they are now; while they come in, as they came
+        ContentSwap(targetState = chosen, contentKey = { it != null }) { current ->
+            if (current == null) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().heightIn(min = 144.dp)) {
+                    WavyLoader(modifier = Modifier.size(28.dp))
+                }
+            } else {
+                // The boxes, past the checkbox's own margin, in line with the title
+                Column(modifier = Modifier.padding(horizontal = CheckboxRowInset)) {
+                    BarRow(stringResource(R.string.black_follow), current.follow) { chosen = current.copy(follow = it) }
+                    BarRow(stringResource(R.string.black_interact), current.interact) { chosen = current.copy(interact = it) }
+                    BarRow(stringResource(R.string.black_chat), current.chat) { chosen = current.copy(chat = it) }
+                }
             }
         }
     }

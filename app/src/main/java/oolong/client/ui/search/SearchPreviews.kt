@@ -10,6 +10,7 @@ import oolong.client.model.QuotedPost
 import oolong.client.model.SearchAuthor
 import oolong.client.model.SearchHistoryItem
 import oolong.client.model.SearchMatches
+import oolong.client.model.SearchOrder
 import oolong.client.model.SearchedForum
 import oolong.client.model.SearchedPost
 import oolong.client.ui.designsystem.theme.TiebaLiteTheme
@@ -73,6 +74,7 @@ private fun PreviewSearchThreadResults() {
         SearchThreadResults(
             list = SearchPreviewData.threads,
             keyword = "测试",
+            order = SearchOrder.Newest,
             onRefresh = {},
             onLoadMore = {},
             onOpen = {},

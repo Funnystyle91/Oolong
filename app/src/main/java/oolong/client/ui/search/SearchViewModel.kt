@@ -33,6 +33,7 @@ import oolong.client.arch.LoadStatus
 import oolong.client.arch.MessageController
 import oolong.client.arch.Pager
 import oolong.client.arch.PagerState
+import oolong.client.arch.holding
 import oolong.client.arch.pager
 import oolong.client.data.block.BlockPlace
 import oolong.client.data.block.BlockRuleSource
@@ -62,7 +63,8 @@ data class MatchesState<T>(
 data class SearchState(
     /** The keyword searched for; empty while the user is still typing one. */
     val keyword: String = "",
-    val history: ImmutableList<SearchHistoryItem> = persistentListOf(),
+    /** The keywords searched for before; null until they are read. */
+    val history: ImmutableList<SearchHistoryItem>? = null,
     /** Keywords that start like what the user typed. */
     val suggestions: ImmutableList<String> = persistentListOf(),
     val forums: MatchesState<SearchedForum> = MatchesState(),
@@ -89,6 +91,9 @@ class SearchViewModel @Inject constructor(
     private val suggestions = MutableStateFlow<List<String>>(emptyList())
     private val local = MutableStateFlow(Local())
     private val threadPager = MutableStateFlow<Pager<Int, SearchedPost>?>(null)
+
+    /** The threads in the order chosen before, to show until those in the new one come. */
+    private var threadsBefore = PagerState<SearchedPost>()
     private val loadJobs = mutableMapOf<SearchTab, Job>()
 
     private data class Local(
@@ -104,7 +109,7 @@ class SearchViewModel @Inject constructor(
         local,
         repository.history,
         suggestions,
-        threadPager.flatMapLatest { it?.state ?: flowOf(PagerState(refresh = LoadStatus.Loading)) },
+        threadPager.flatMapLatest { it?.state?.holding(threadsBefore) ?: flowOf(PagerState(refresh = LoadStatus.Loading)) },
         blockRuleSource.rules,
     ) { local, history, suggestions, threads, rules ->
         SearchState(
@@ -142,6 +147,7 @@ class SearchViewModel @Inject constructor(
         val trimmed = keyword.trim()
         loadJobs.values.forEach { it.cancel() }
         loadJobs.clear()
+        threadsBefore = PagerState()
         threadPager.value = null
         local.update { Local(keyword = trimmed, order = it.order) }
         if (trimmed.isNotEmpty()) viewModelScope.launch { runCatching { repository.remember(trimmed) } }
@@ -169,6 +175,7 @@ class SearchViewModel @Inject constructor(
 
     fun setOrder(order: SearchOrder) {
         if (order == local.value.order) return
+        threadsBefore = state.value.threads
         local.update { it.copy(order = order) }
         if (SearchTab.Threads in local.value.opened) load(SearchTab.Threads)
     }

@@ -528,24 +528,29 @@ private fun UserProfileSkeleton(avatar: String?, onBack: () -> Unit) {
             GlassTopBar(title = {}, navigationIcon = { BackNavigationIcon(onBackPressed = onBack) })
         },
     ) { paddingValues ->
-        Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = paddingValues.calculateTopPadding())
-                .padding(HeaderPadding),
-        ) {
-            // At the size lists show it, so it is the copy at hand, there from the start
-            Avatar(
-                data = avatar,
-                contentDescription = null,
+        // Where the header will be: beside the lists on a wide window, over them otherwise
+        val wide = LocalWindowSizeClass.current.widthSizeClass == WindowWidthSizeClass.Expanded
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
-                    .pageHeroTarget()
-                    .size(ProfileAvatarSize),
-                decodedAt = Sizes.Small,
-            )
-            Box(modifier = Modifier.size(width = 160.dp, height = 24.dp).placeholder(visible = true, highlight = PlaceholderHighlight.fade()))
-            Box(modifier = Modifier.size(width = 220.dp, height = 16.dp).placeholder(visible = true, highlight = PlaceholderHighlight.fade()))
+                    .fillMaxHeight()
+                    .fillMaxWidth(if (wide) 0.75f else 1f)
+                    .padding(top = paddingValues.calculateTopPadding())
+                    .padding(HeaderPadding),
+            ) {
+                // At the size lists show it, so it is the copy at hand, there from the start
+                Avatar(
+                    data = avatar,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .pageHeroTarget()
+                        .size(ProfileAvatarSize),
+                    decodedAt = Sizes.Small,
+                )
+                Box(modifier = Modifier.size(width = 160.dp, height = 24.dp).placeholder(visible = true, highlight = PlaceholderHighlight.fade()))
+                Box(modifier = Modifier.size(width = 220.dp, height = 16.dp).placeholder(visible = true, highlight = PlaceholderHighlight.fade()))
+            }
         }
     }
 }

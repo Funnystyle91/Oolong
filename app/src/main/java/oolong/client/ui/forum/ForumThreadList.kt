@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,6 +72,7 @@ import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.PressFeedback
 import oolong.core.designsystem.theme.SmoothCornerShape
 import oolong.core.designsystem.theme.TextStyles
+import oolong.core.designsystem.theme.pressScale
 
 private enum class ItemType { Top, PlainText, SingleMedia, MultiMedia, Video }
 
@@ -232,9 +234,11 @@ private fun FoldTopsButton(count: Int, folded: Boolean, onClick: () -> Unit) {
         stringResource(id = R.string.button_fold_forum_tops)
     }
     val turn by animateFloatAsState(if (folded) 0f else 180f, Motion.settle(), label = "foldTops")
+    val press = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
-            .clickable(interactionSource = null, indication = PressFeedback.overlay(SmoothCornerShape.Capsule), onClick = onClick)
+            .pressScale(press)
+            .clickable(interactionSource = press, indication = PressFeedback.overlay(SmoothCornerShape.Capsule), onClick = onClick)
             .clearAndSetSemantics { contentDescription = description }
             .padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,

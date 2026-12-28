@@ -1,6 +1,9 @@
 package oolong.client.ui.user.edit
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -76,6 +79,7 @@ import oolong.client.ui.editor.LocalImageEditor
 import oolong.client.util.StringUtil
 import oolong.client.util.toastShort
 import oolong.core.designsystem.theme.Corners
+import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.PressFeedback
 import java.io.File
 
@@ -147,7 +151,7 @@ fun EditProfileScreen(
                 title = stringResource(id = R.string.title_activity_edit_profile),
                 navigationIcon = { BackNavigationIcon { onBack() } },
                 actions = {
-                    if (profile != null) {
+                    AnimatedVisibility(visible = profile != null, enter = fadeIn(Motion.fadeIn()), exit = fadeOut(Motion.fadeOut())) {
                         // Saving, the button turns into the wait for the server
                         Refocus(targetState = state.saving) { saving ->
                             if (saving) {
@@ -381,17 +385,18 @@ fun EditProfileCard(
                         ) { onModifySex?.invoke() }
                         .placeholder(visible = loading)
                 ) {
-                    Text(
-                        text = stringResource(
-                            id = when (sex) {
-                                1 -> R.string.profile_sex_male
-                                2 -> R.string.profile_sex_female
-                                else -> R.string.profile_sex_unset
-                            }
-                        ),
-                        color = ExtendedTheme.colors.text,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Refocus(targetState = sex, contentAlignment = Alignment.CenterStart, modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(
+                                id = when (it) {
+                                    1 -> R.string.profile_sex_male
+                                    2 -> R.string.profile_sex_female
+                                    else -> R.string.profile_sex_unset
+                                }
+                            ),
+                            color = ExtendedTheme.colors.text,
+                        )
+                    }
                     Icon(
                         imageVector = ImageVector.vectorResource(id = R.drawable.ic_round_chevron_right),
                         contentDescription = null,
