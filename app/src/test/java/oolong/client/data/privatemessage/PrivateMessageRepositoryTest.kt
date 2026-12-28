@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import oolong.client.R
 import oolong.client.database.AppDatabase
 import oolong.client.media.upload.UploadPicture
 import oolong.client.media.voiceUrl
@@ -45,6 +46,7 @@ class PrivateMessageRepositoryTest {
         server = server,
         dao = database.privateMessageDao(),
         pictures = PrivateMessagePictures(ApplicationProvider.getApplicationContext()),
+        context = ApplicationProvider.getApplicationContext(),
         scope = scope,
         account = object : AccountUid {
             override val uid: StateFlow<Long?> = MutableStateFlow(Me)
@@ -293,7 +295,7 @@ class PrivateMessageRepositoryTest {
     }
 
     @Test
-    fun `a text cut off by an error with no reason fails plainly`() = runBlocking {
+    fun `a text cut off by a lost connection says so`() = runBlocking {
         server.pages[1L] = listOf(message(10, Peer, Me))
         repository.catchUp(Me, Group)
         server.sendResult = { throw java.io.IOException("closed") }
@@ -302,7 +304,37 @@ class PrivateMessageRepositoryTest {
 
         val failed = repository.messages(Peer).first().last()
         assertEquals(PrivateMessage.Delivery.Failed, failed.delivery)
+        assertEquals(ApplicationProvider.getApplicationContext<Context>().getString(R.string.error_network), failed.failure)
+    }
+
+    @Test
+    fun `a text stopped by an error the app can't explain fails plainly`() = runBlocking {
+        server.sendResult = { error("broken") }
+
+        repository.send(Peer, "x")
+
+        val failed = repository.messages(Peer).first().single()
+        assertEquals(PrivateMessage.Delivery.Failed, failed.delivery)
         assertEquals(null, failed.failure)
+    }
+
+    @Test
+    fun `a picture that failed can be deleted, had back, and deleted for good`() = runBlocking {
+        server.uploadResult = { uploaded }
+        server.sendResult = { throw java.io.IOException("closed") }
+        repository.send(Peer, "", picture())
+        val failed = repository.messages(Peer).first().single()
+        val file = repository.picture((failed.content as PrivateMessage.Content.Picture).url)!!
+
+        val deleted = repository.deleteFailed(failed)!!
+        assertEquals(emptyList(), repository.messages(Peer).first())
+        assertTrue(file.exists())
+        repository.putBack(deleted)
+        assertEquals(listOf(failed), repository.messages(Peer).first())
+
+        repository.forget(repository.deleteFailed(failed)!!)
+        assertEquals(emptyList(), repository.messages(Peer).first())
+        assertTrue(!file.exists())
     }
 
     private fun picture() = UploadPicture(java.io.File.createTempFile("picture", null).apply { writeText("x") }, 480, 640)

@@ -73,6 +73,7 @@ import oolong.client.media.image.loadBitmap
 import oolong.client.media.pictureName
 import oolong.client.media.startPictureDrag
 import oolong.client.model.PhotoViewData
+import oolong.client.ui.designsystem.ContextMenuItem
 import oolong.client.ui.designsystem.LocalContextMenus
 import oolong.client.ui.designsystem.ShapedPicture
 import oolong.client.ui.designsystem.onSecondaryClick
@@ -246,8 +247,11 @@ fun NetworkImage(
     contentScale: ContentScale = ContentScale.Fit,
     skipNetworkCheck: Boolean = false,
     shape: Shape? = null,
+    /** What a long press offers in place of what can be done with any picture. */
+    menuItems: List<ContextMenuItem>? = null,
 ) {
     val context = LocalContext.current
+    val ownMenuItems by rememberUpdatedState(menuItems)
 
     var shouldLoad by remember { mutableStateOf(shouldLoadImage(context, skipNetworkCheck)) }
     // Neither loaded nor cached: held back by the data-saving setting, or not to be had right now
@@ -318,7 +322,7 @@ fun NetworkImage(
         layoutHolder.peek = peek
         if (menus != null && originUrl != null) {
             menus.show(
-                items = photoMenuItems(context, originUrl),
+                items = ownMenuItems ?: photoMenuItems(context, originUrl),
                 anchor = Rect(at, Size.Zero),
                 preview = if (peek == null || from == null || viewer == null || photoViewData == null) null else {
                     photoPreview(peek, originUrl, from, aspect, layoutHolder.memoryCacheKey) { place, share ->

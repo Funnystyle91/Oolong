@@ -55,9 +55,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -67,7 +67,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -97,6 +96,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import oolong.client.R
 import oolong.client.arch.ApplicationScope
+import oolong.client.arch.MessageController
 import oolong.client.background.notify.PrivateMessageNotifier
 import oolong.client.data.privatemessage.PrivateMessageRepository
 import oolong.client.data.privatemessage.PrivateMessageSync
@@ -163,6 +163,7 @@ private const val PageSize = 60
 class PrivateChatViewModel @dagger.assisted.AssistedInject constructor(
     @dagger.assisted.Assisted val peerId: Long,
     private val repository: PrivateMessageRepository,
+    private val toasts: MessageController,
     @ApplicationScope private val applicationScope: CoroutineScope,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
@@ -247,6 +248,14 @@ class PrivateChatViewModel @dagger.assisted.AssistedInject constructor(
 
     fun resend(message: PrivateMessage) {
         applicationScope.launch { repository.resend(message) }
+    }
+
+    /** Takes out a message that failed, with a way to have it back. */
+    fun delete(message: PrivateMessage) {
+        applicationScope.launch {
+            val deleted = repository.deleteFailed(message) ?: return@launch
+            if (toasts.ask(R.string.toast_delete_success, R.string.button_undo)) repository.putBack(deleted) else repository.forget(deleted)
+        }
     }
 }
 
@@ -362,13 +371,14 @@ fun PrivateChatPage(
                 onLoadOlder = viewModel::loadOlder,
                 picture = viewModel::picture,
                 onResend = viewModel::resend,
+                onDelete = viewModel::delete,
             )
         }
     }
 }
 
 @Composable
-private fun ChatList(
+internal fun ChatList(
     list: List<PrivateMessage>,
     peerRead: Long,
     padding: PaddingValues,
@@ -377,6 +387,7 @@ private fun ChatList(
     onLoadOlder: () -> Unit,
     picture: suspend (String) -> File?,
     onResend: (PrivateMessage) -> Unit,
+    onDelete: (PrivateMessage) -> Unit,
 ) {
     val items = remember(list) { chatItems(list).asReversed() }
     // Under the user's newest message, once the other side has read it
@@ -432,7 +443,7 @@ private fun ChatList(
                     modifier = motion,
                     horizontalAlignment = Alignment.End,
                 ) {
-                    MessageRow(item.message, pictureView, onResend)
+                    MessageRow(item.message, pictureView, onResend, onDelete)
                     Reveal(Unit.takeIf { item.message.id == read }) {
                         Text(
                             text = stringResource(R.string.private_message_read),
@@ -477,7 +488,17 @@ private fun TimeLabel(time: Long) {
 }
 
 @Composable
-private fun MessageRow(message: PrivateMessage, pictures: PictureView, onResend: (PrivateMessage) -> Unit) {
+private fun MessageRow(
+    message: PrivateMessage,
+    pictures: PictureView,
+    onResend: (PrivateMessage) -> Unit,
+    onDelete: (PrivateMessage) -> Unit,
+) {
+    val resend = stringResource(R.string.private_message_resend)
+    val delete = stringResource(R.string.title_delete)
+    val failed = message.delivery == PrivateMessage.Delivery.Failed
+    val again = if (failed) listOf(ContextMenuItem(Symbols.Refresh, resend) { onResend(message) }) else emptyList()
+    val away = if (failed) listOf(ContextMenuItem(Symbols.Delete, delete, removesAnchor = true, destructive = true) { onDelete(message) }) else emptyList()
     when (val content = message.content) {
         is PrivateMessage.Content.Tip -> Text(
             text = content.text,
@@ -489,8 +510,8 @@ private fun MessageRow(message: PrivateMessage, pictures: PictureView, onResend:
             color = ExtendedTheme.colors.textSecondary,
         )
 
-        is PrivateMessage.Content.Text -> Written(message, onResend) { TextBubble(content.text, message.fromMe) }
-        is PrivateMessage.Content.Picture -> Written(message, onResend) { PictureBubble(message.id, content, pictures) }
+        is PrivateMessage.Content.Text -> Written(message, onResend) { TextBubble(content.text, message.fromMe, before = again, after = away) }
+        is PrivateMessage.Content.Picture -> Written(message, onResend) { PictureBubble(message.id, content, pictures, menuItems = (again + away).ifEmpty { null }) }
         is PrivateMessage.Content.Voice -> Written(message, onResend) { VoicePlayer(url = content.url, duration = content.duration) }
         PrivateMessage.Content.Unsupported -> Written(message, onResend) {
             Text(
@@ -517,9 +538,10 @@ private fun Written(message: PrivateMessage, onResend: (PrivateMessage) -> Unit,
                 Box(modifier = Modifier.widthIn(max = most)) { bubble() }
             }
         }
-        Reveal((message.failure ?: stringResource(R.string.private_message_send_failed)).takeIf { message.delivery == PrivateMessage.Delivery.Failed }) { reason ->
+        val failure = message.failure?.let { stringResource(R.string.private_message_send_failed_reason, it) } ?: stringResource(R.string.private_message_send_failed)
+        Reveal(failure.takeIf { message.delivery == PrivateMessage.Delivery.Failed }) { told ->
             Text(
-                text = reason,
+                text = told,
                 modifier = Modifier.padding(top = 2.dp, end = 4.dp),
                 fontSize = 12.sp,
                 color = MaterialTheme.colors.error,
@@ -530,7 +552,7 @@ private fun Written(message: PrivateMessage, onResend: (PrivateMessage) -> Unit,
 
 /**
  * Beside a message of the user's the server hasn't taken: a clock while sending, unless that is
- * over at once, and a mark to send it again once failed. It goes out as the message is taken.
+ * over at once, and a button to send it again once failed, which the line under it tells of. It goes out as the message is taken.
  */
 @Composable
 private fun DeliveryMark(message: PrivateMessage, onResend: (PrivateMessage) -> Unit) {
@@ -560,19 +582,23 @@ private fun DeliveryMark(message: PrivateMessage, onResend: (PrivateMessage) -> 
                 val press = remember { MutableInteractionSource() }
                 Box(
                     modifier = Modifier
-                        .padding(end = 6.dp)
+                        .padding(end = 2.dp)
                         .pressScale(press)
-                        .size(22.dp)
-                        .background(MaterialTheme.colors.error, CircleShape)
+                        .size(36.dp)
+                        .clip(CircleShape)
                         .clickable(
                             interactionSource = press,
                             indication = PressFeedback.overlay(CircleShape),
-                            onClickLabel = stringResource(R.string.private_message_resend),
                             role = Role.Button,
                         ) { onResend(message) },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(text = "!", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Icon(
+                        imageVector = Symbols.Refresh,
+                        contentDescription = stringResource(R.string.private_message_resend),
+                        tint = colors.accent,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
         }
@@ -776,7 +802,7 @@ private fun SendButton(enabled: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun TextBubble(text: String, fromMe: Boolean) {
+private fun TextBubble(text: String, fromMe: Boolean, before: List<ContextMenuItem>, after: List<ContextMenuItem>) {
     val context = LocalContext.current
     val colors = ExtendedTheme.colors
     val copy = stringResource(R.string.menu_copy)
@@ -784,7 +810,7 @@ private fun TextBubble(text: String, fromMe: Boolean) {
         text = text,
         modifier = Modifier
             .background(if (fromMe) colors.accent else colors.chip, Corners.lg)
-            .longPressMenu(items = { listOf(ContextMenuItem(Symbols.ContentCopy, copy, onClick = { TiebaUtil.copyText(context, text) })) })
+            .longPressMenu(items = { before + ContextMenuItem(Symbols.ContentCopy, copy, onClick = { TiebaUtil.copyText(context, text) }) + after })
             .padding(horizontal = 14.dp, vertical = 9.dp),
         color = if (fromMe) colors.onAccent else colors.text,
         fontSize = 15.sp,
@@ -804,6 +830,7 @@ private fun PictureBubble(
     id: Long,
     picture: PrivateMessage.Content.Picture,
     view: PictureView,
+    menuItems: List<ContextMenuItem>?,
 ) {
     val ratio = if (picture.width > 0 && picture.height > 0) picture.width.toFloat() / picture.height else 1f
     // Shown from its saved file, saved the first time; from its address only when that fails
@@ -841,6 +868,7 @@ private fun PictureBubble(
         contentScale = ContentScale.Crop,
         skipNetworkCheck = true,
         shape = Corners.lg,
+        menuItems = menuItems,
     )
 }
 
