@@ -85,6 +85,9 @@ class ReplyComposer internal constructor(
     /** Tells the user their reply is in, with [message] saying so; [inPost] when it went inside a floor. */
     var announceSent: (message: String, postId: Long, inPost: Boolean) -> Unit = { message, _, _ -> context.toastShort(message) }
 
+    /** The floor the page is about, which a reply can always be turned to; null on the thread's page. */
+    var floorId: Long? = null
+
     /** The thread's title, which the draft is listed by. */
     var threadTitle: String = ""
 
@@ -156,16 +159,7 @@ class ReplyComposer internal constructor(
     internal fun onEvent(event: ReplyComposerEvent) {
         val state = viewModel.state.value
         when (event) {
-            // What is written goes with it, from the floor's draft to the thread's
-            ReplyComposerEvent.ReplyToThread -> {
-                editingKey?.let(viewModel::deleteDraft)
-                val thread = target?.copy(postId = null, subPostId = null, replyUserId = null)
-                target = thread
-                subPostAuthor = null
-                chrome.replyTo = null
-                editingKey = thread?.let(viewModel::draftKey)
-                saveDraft()
-            }
+            ReplyComposerEvent.ReplyToThread -> target?.let(::replyToPage)
 
             ReplyComposerEvent.ToggleFullScreen -> chrome.fullScreen = !chrome.fullScreen
             ReplyComposerEvent.DismissNotice -> {
@@ -199,6 +193,42 @@ class ReplyComposer internal constructor(
                 viewModel.send(target, content, tbs, tail = Settings.of(context)[SettingKeys.LittleTail])
             }
         }
+    }
+
+    /**
+     * Turns the reply from [from] to what the page is about, the thread or its floor. What is
+     * written goes with it, after what was left written there before.
+     */
+    private fun replyToPage(from: ReplyTarget) {
+        val oldKey = editingKey
+        val page = from.copy(postId = floorId, subPostId = null, replyUserId = null)
+        val key = viewModel.draftKey(page)
+        editingKey = null
+        target = page
+        subPostAuthor = null
+        chrome.replyTo = null
+        viewModel.withDraft(key) { kept ->
+            // Turned to something else meanwhile
+            if (target != page) return@withDraft
+            if (kept != null) {
+                editor.setText(listOf(kept.text, editor.text).filter { it.isNotBlank() }.joinToString("\n"))
+                viewModel.setImages((kept.images + viewModel.state.value.images).distinct().take(MaxImages))
+            }
+            oldKey?.let(viewModel::deleteDraft)
+            editingKey = key
+            saveDraft()
+        }
+    }
+
+    /**
+     * What is written so far for the thread [threadId], or with [postId] for that floor, which the
+     * page's capsule shows at rest: only what tapping it would go on with.
+     */
+    @Composable
+    fun restingDraft(threadId: Long, postId: Long? = null): String {
+        val key = remember(threadId, postId) { viewModel.draftKey(ReplyTarget(forumId = 0, forumName = "", threadId = threadId, postId = postId)) }
+        val saved by remember(viewModel, key) { viewModel.draftText(key) }.collectAsStateWithLifecycle("")
+        return if (editingKey == key) editor.text else saved
     }
 
     /** Copies what is written and opens the same thread, at the same floor, in the official client. */
@@ -262,6 +292,8 @@ fun rememberReplyComposer(
         viewModel.addImages(uris.map(Uri::toString))
     }
     composer.pickImages = picker::launch
+    // The captcha comes up by itself; left without passing it, the composer's own button opens it again
+    LaunchedEffect(composer) { viewModel.captchas.collect { composer.openCaptcha(it) } }
 
     // Keyboard up when the composer opens, down when it closes
     LaunchedEffect(composer) {
@@ -329,6 +361,7 @@ fun ReplyComposer.Content(handle: @Composable () -> Unit, fill: Boolean) {
         showNotice = showNotice,
         hasTail = !Settings.of(context)[SettingKeys.LittleTail].isNullOrBlank(),
         canAttachImages = canAttachImages,
+        canDropReplyTo = floorId == null || (target?.subPostId ?: 0L) != 0L,
         onEvent = ::onEvent,
         handle = handle,
         mentions = { MentionList(editor = editor, participants = participants) },

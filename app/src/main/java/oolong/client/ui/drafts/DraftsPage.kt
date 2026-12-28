@@ -92,9 +92,9 @@ fun DraftsPage(
         dialogState = deleteDialog,
         onConfirm = { deleting?.let(viewModel::delete) },
         confirmText = stringResource(id = R.string.title_delete),
-    ) {
-        Text(text = stringResource(id = R.string.drafts_delete_title))
-    }
+        destructive = true,
+        title = { Text(text = stringResource(id = R.string.drafts_delete_title)) },
+    )
     GlassScaffold(
         backgroundColor = Color.Transparent,
         topBar = {
@@ -124,7 +124,7 @@ fun DraftsPage(
                         menu = {
                             listOf(
                                 ContextMenuItem(Symbols.Edit, keepEditing) { open() },
-                                ContextMenuItem(Symbols.Delete, deleteLabel) {
+                                ContextMenuItem(Symbols.Delete, deleteLabel, destructive = true) {
                                     deleting = draft.key
                                     deleteDialog.show()
                                 },

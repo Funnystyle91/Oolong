@@ -61,6 +61,23 @@ class ReplyViewModelTest {
     }
 
     @Test
+    fun `sent again after only the text failed, the pictures are not uploaded again`() = runTest {
+        coEvery { repository.uploadPictures(any(), any(), any()) } returns listOf("#(pic,1,2,3)")
+        coEvery { repository.reply(target, any(), null) } throws IOException() andThen PostedReply(9, 100, "")
+        val viewModel = ReplyViewModel(repository, mockk(relaxed = true))
+        viewModel.addImages(listOf("content://a"))
+
+        viewModel.send(target, "文字", tbs = null)
+        runCurrent()
+        assertIs<ReplyError.Send>(viewModel.state.value.error)
+        viewModel.send(target, "文字", tbs = null)
+        runCurrent()
+
+        assertEquals(true, viewModel.state.value.sent)
+        coVerify(exactly = 1) { repository.uploadPictures(any(), any(), any()) }
+    }
+
+    @Test
     fun `a picture picked again is kept once`() = runTest {
         val viewModel = ReplyViewModel(repository, mockk(relaxed = true))
         viewModel.addImages(listOf("content://a", "content://b"))

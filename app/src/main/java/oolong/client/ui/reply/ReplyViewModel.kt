@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -21,7 +23,6 @@ import oolong.client.data.draft.Draft
 import oolong.client.data.draft.DraftContent
 import oolong.client.data.draft.DraftRepository
 import oolong.client.data.draft.ReplyPlace
-import oolong.client.data.error.getErrorCode
 import oolong.client.data.post.CaptchaAnswer
 import oolong.client.data.post.PostRepository
 import oolong.client.data.post.PostedReply
@@ -46,11 +47,11 @@ sealed interface ReplyError {
     /** The server wants the account verified first; with [canVerify], by a captcha done in the app. */
     data class Verification(val challenge: VerificationChallenge, val canVerify: Boolean = false) : ReplyError
 
-    /** A picture could not be uploaded; [message] may be empty. */
-    data class Upload(val message: String) : ReplyError
+    /** A picture could not be uploaded. */
+    data class Upload(val cause: Throwable) : ReplyError
 
-    /** The server turned the reply down, or it never got there; [message] may be empty. */
-    data class Send(val code: Int, val message: String) : ReplyError
+    /** The server turned the reply down, or it never got there. */
+    data class Send(val cause: Throwable) : ReplyError
 }
 
 @Immutable
@@ -87,6 +88,14 @@ class ReplyViewModel @Inject constructor(
 
     /** The reply waiting on a captcha, sent again once it is passed. */
     private var waiting: WaitingReply? = null
+
+    private val _captchas = Channel<CaptchaKey>(Channel.CONFLATED)
+
+    /** The captcha a reply sent just ran into, once each, to open right away. */
+    val captchas: Flow<CaptchaKey> = _captchas.receiveAsFlow()
+
+    /** The pictures uploaded last, by the forum, the pictures and whether they went as they are. */
+    private var uploaded: Pair<Triple<String, List<String>, Boolean>, List<String>>? = null
 
     init {
         viewModelScope.launch {
@@ -134,6 +143,15 @@ class ReplyViewModel @Inject constructor(
     /** The key the current account's draft of a reply to [target] is saved under. */
     fun draftKey(target: ReplyTarget): String = drafts.replyKey(target)
 
+    /** The text of the draft saved under [key] as it changes, empty without one. */
+    fun draftText(key: String): Flow<String> =
+        drafts.drafts.map { list -> list.firstOrNull { it.key == key }?.content?.text.orEmpty() }.distinctUntilChanged()
+
+    /** Reads the draft saved under [key] and hands it to [onRead]. */
+    fun withDraft(key: String, onRead: (DraftContent.Reply?) -> Unit) {
+        viewModelScope.launch { onRead(draft(key)?.content as? DraftContent.Reply) }
+    }
+
     /** The draft saved under [key], if any. */
     suspend fun draft(key: String): Draft? = drafts.get(key)
 
@@ -157,13 +175,17 @@ class ReplyViewModel @Inject constructor(
         val content = if (images.isEmpty()) {
             withTail
         } else {
+            val original = _state.value.originalImages
             _state.update { it.copy(uploading = true) }
             val pictures = try {
-                repository.uploadPictures(target.forumName, images, _state.value.originalImages)
+                // Sent again after only the text failed, the pictures are up already
+                val upload = Triple(target.forumName, images, original)
+                uploaded?.takeIf { it.first == upload }?.second
+                    ?: repository.uploadPictures(target.forumName, images, original).also { uploaded = upload to it }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                _state.update { it.copy(error = ReplyError.Upload(e.message.orEmpty())) }
+                _state.update { it.copy(error = ReplyError.Upload(e)) }
                 null
             } finally {
                 _state.update { it.copy(uploading = false) }
@@ -190,8 +212,9 @@ class ReplyViewModel @Inject constructor(
                 WaitingReply(UUID.randomUUID().toString(), it.picUrl, it.vcodeMd5, it.vcodeType, target, content, tbs)
             }
             _state.update { it.copy(sending = false, error = ReplyError.Verification(e.challenge, canVerify = captchaPage != null)) }
+            captcha()?.let { _captchas.trySend(it) }
         } catch (e: Throwable) {
-            _state.update { it.copy(sending = false, error = ReplyError.Send(e.getErrorCode(), e.message.orEmpty())) }
+            _state.update { it.copy(sending = false, error = ReplyError.Send(e)) }
         }
     }
 }

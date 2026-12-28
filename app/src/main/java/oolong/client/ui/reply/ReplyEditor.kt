@@ -168,6 +168,8 @@ class ReplyEditorState {
         // Typed after a letter or digit, it would read as part of an address
         insert(if (before != null && before.isLetterOrDigit()) " @" else "@")
         view.requestFocus()
+        // To type whom it means
+        showKeyboard()
         updateMention()
     }
 

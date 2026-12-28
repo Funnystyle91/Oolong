@@ -182,7 +182,12 @@ fun EditScreen(
     val discardDialog = rememberDialogState()
     val leave = {
         state.finishCaption()
-        if (state.edited) discardDialog.show() else onCancel()
+        when {
+            // It is on its way to being done
+            saving -> Unit
+            state.edited -> discardDialog.show()
+            else -> onCancel()
+        }
     }
 
     BackHandler {
@@ -198,9 +203,9 @@ fun EditScreen(
         onConfirm = onCancel,
         confirmText = stringResource(id = R.string.editor_discard),
         cancelText = stringResource(id = R.string.editor_keep_editing),
-    ) {
-        Text(text = stringResource(id = R.string.editor_discard_title))
-    }
+        destructive = true,
+        title = { Text(text = stringResource(id = R.string.editor_discard_title)) },
+    )
 
     // The bars are glass on black, toned as over any picture
     val colors = ExtendedTheme.colors

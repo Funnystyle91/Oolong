@@ -191,6 +191,8 @@ class PrivateChatViewModel @dagger.assisted.AssistedInject constructor(
 
     val sync: StateFlow<PrivateMessageSync> get() = repository.sync
 
+    fun reconnect() = repository.reconnect()
+
     /** The saved file of the picture at [url], saving it first; null when it can't be had. */
     suspend fun picture(url: String): File? = repository.picture(url)
 
@@ -341,8 +343,9 @@ fun PrivateChatPage(
             isEmpty = list.isEmpty(),
             isError = failure != null,
             isLoading = messages == null || sync == PrivateMessageSync.Connecting || sync == PrivateMessageSync.Idle,
+            onReload = viewModel::reconnect,
             modifier = Modifier.fillMaxSize(),
-            errorScreen = { ErrorScreen(error = failure, modifier = Modifier.padding(padding), showReload = false) },
+            errorScreen = { ErrorScreen(error = failure, modifier = Modifier.padding(padding)) },
             loadingScreen = { Box(modifier = Modifier.padding(padding)) { DefaultLoadingScreen() } },
             emptyScreen = { Box(modifier = Modifier.padding(padding)) { DefaultEmptyScreen() } },
         ) {

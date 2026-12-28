@@ -324,7 +324,7 @@ private fun EditorOverlay(session: ImageEditor.Session, onCovering: (Boolean) ->
                                 renderer = renderer,
                                 initial = work.initial,
                                 saving = saving,
-                                onCancel = { close(false) },
+                                onCancel = { if (!saving) close(false) },
                                 onDone = { result -> finish { work.save(renderer, result) } },
                                 pictureHidden = hidden,
                                 onReady = { state ->
@@ -336,13 +336,13 @@ private fun EditorOverlay(session: ImageEditor.Session, onCovering: (Boolean) ->
                     }
 
                     is CropRequest -> {
-                        BackHandler(enabled = !closing) { close(false) }
+                        BackHandler(enabled = !closing) { if (!saving) close(false) }
                         ImageEditorScreen(
                             picture = picture,
                             aspect = request.aspect,
                             round = request.round,
                             saving = saving,
-                            onCancel = { close(false) },
+                            onCancel = { if (!saving) close(false) },
                             onDone = { crop -> finish { work.save(crop) } },
                             pictureHidden = hidden,
                             onFrame = { frame ->

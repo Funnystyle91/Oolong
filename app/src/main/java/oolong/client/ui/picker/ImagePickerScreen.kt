@@ -191,7 +191,8 @@ fun ImagePickerScreen(
                     AlbumSwitcher(
                         albums = state.albums,
                         albumId = state.albumId,
-                        enabled = readable,
+                        // One album is no choice
+                        enabled = readable && state.albums.size > 1,
                         onShowAlbum = onShowAlbum,
                     )
                 },
@@ -238,6 +239,9 @@ fun ImagePickerScreen(
 
                     PickerFace.Empty -> TipScreen(
                         title = { Text(text = stringResource(id = R.string.title_picker_empty)) },
+                        actions = {
+                            Button(onClick = onTakePhoto) { Text(text = stringResource(id = R.string.button_picker_take_photo)) }
+                        },
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(padding),

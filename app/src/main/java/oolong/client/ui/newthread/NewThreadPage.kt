@@ -16,6 +16,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -87,6 +88,7 @@ import kotlinx.coroutines.launch
 import oolong.client.R
 import oolong.client.data.draft.DraftContent
 import oolong.client.data.draft.DraftTab
+import oolong.client.data.error.userMessage
 import oolong.client.data.post.NewThread
 import oolong.client.data.post.ThreadStatement
 import oolong.client.data.settings.SettingKeys
@@ -133,6 +135,7 @@ import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.PressFeedback
 import oolong.core.designsystem.theme.Radius
 import oolong.core.designsystem.theme.pressScale
+import oolong.core.network.TiebaServerException
 import java.io.File
 import java.util.UUID
 
@@ -214,6 +217,7 @@ fun NewThreadPage(
             navigator.navigate(ThreadKey(threadId = posted.threadId, forumId = key.forumId))
         }
     }
+    LaunchedEffect(viewModel) { viewModel.captchas.collect { navigator.navigate(it) } }
     val body = state.body
     val written = title.isNotBlank() || body.hasContent
     val canSend = !state.busy && body.hasContent
@@ -349,9 +353,8 @@ fun NewThreadPage(
         onCancel = { navigator.navigateUp() },
         confirmText = stringResource(R.string.button_save_draft),
         cancelText = stringResource(R.string.button_dont_save),
-    ) {
-        Text(text = stringResource(R.string.new_thread_save_draft_title))
-    }
+        title = { Text(text = stringResource(R.string.new_thread_save_draft_title)) },
+    )
     Box(modifier = Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow() }) {
         GlassScaffold(
             backgroundColor = Color.Transparent,
@@ -451,7 +454,7 @@ fun NewThreadPage(
                     TitleField(title = title, enabled = !state.busy, onTitle = { title = it.take(MaxTitleLength) }, onFocus = { if (panel) showPanel(false, keyboard = true) })
                     // The thread's settings, each a capsule opening its choices in place
                     Row(
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 6.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         if (key.tabs.isNotEmpty()) {
@@ -644,8 +647,8 @@ private fun VisibilitySelector(hidden: Boolean, enabled: Boolean, onSelect: (Boo
                 interactionSource = press,
                 items = {
                     listOf(
-                        ContextMenuItem(Symbols.Visibility, all, detail = allDetail, selected = !hidden) { onSelect(false) },
-                        ContextMenuItem(Symbols.VisibilityOff, hiddenName, detail = hiddenDetail, selected = hidden) { onSelect(true) },
+                        ContextMenuItem(null, all, detail = allDetail, selected = !hidden) { onSelect(false) },
+                        ContextMenuItem(null, hiddenName, detail = hiddenDetail, selected = hidden) { onSelect(true) },
                     )
                 },
                 enabled = enabled,
@@ -910,7 +913,7 @@ private fun ToolBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        PanelButton(shown = panel, onClick = onPanel)
+        PanelButton(shown = panel, enabled = enabled, onClick = onPanel)
         ComposerIconButton(
             icon = Symbols.Image,
             contentDescription = stringResource(R.string.insert_photo),
@@ -929,6 +932,7 @@ private fun ToolBar(
                 text = stringResource(R.string.origin_image),
                 icon = Symbols.Hd,
                 checked = original,
+                enabled = enabled,
                 onCheckedChange = onOriginal,
             )
         }
@@ -937,11 +941,11 @@ private fun ToolBar(
 
 @Composable
 private fun ErrorRow(error: NewThreadError, viewModel: NewThreadViewModel, onVerify: () -> Unit, onRetry: () -> Unit) {
-    val unknown = stringResource(R.string.error_unknown)
+    val context = LocalContext.current
     val text = when (error) {
-        is NewThreadError.Verification -> stringResource(R.string.reply_error_verification)
-        is NewThreadError.Upload -> stringResource(R.string.reply_error_upload, error.message.ifEmpty { unknown })
-        is NewThreadError.Send -> stringResource(R.string.reply_error_send, error.message.ifEmpty { unknown })
+        is NewThreadError.Verification -> stringResource(if (error.canVerify) R.string.reply_error_verification else R.string.reply_error_verification_external)
+        is NewThreadError.Upload -> stringResource(R.string.reply_error_upload, error.cause.userMessage(context))
+        is NewThreadError.Send -> stringResource(R.string.reply_error_send, error.cause.userMessage(context))
         NewThreadError.Unknown -> stringResource(R.string.new_thread_unknown)
     }
     NoticeRow(icon = if (error is NewThreadError.Verification) Symbols.VerifiedUser else Symbols.Warning, text = text) {
@@ -951,6 +955,9 @@ private fun ErrorRow(error: NewThreadError, viewModel: NewThreadViewModel, onVer
                 viewModel.dismissError()
                 onRetry()
             }
+            // Turned down by the server, it would be again; anything else may go through the next time
+            error is NewThreadError.Upload || error is NewThreadError.Send && error.cause !is TiebaServerException ->
+                RowButton(stringResource(R.string.button_retry), onRetry)
         }
     }
 }

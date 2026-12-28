@@ -1,6 +1,7 @@
 package oolong.client.data.post
 
 import android.content.Context
+import android.net.Uri
 import androidx.core.net.toUri
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -17,7 +18,10 @@ import oolong.core.network.post.PostRemoteDataSource
 import oolong.core.network.protos.addPost.AddPostRequestData
 import oolong.core.network.protos.addThread.AddThreadRequestData
 import oolong.core.network.upload.UploadRemoteDataSource
+import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
+import java.util.UUID
 import javax.inject.Inject
 
 /** Where a reply goes: a thread, a floor of it, or a reply inside a floor. */
@@ -140,16 +144,34 @@ class PostRepository @Inject constructor(
      * @param original whether to upload them as they are rather than compressed
      */
     suspend fun uploadPictures(forumName: String, uris: List<String>, original: Boolean): List<String> = withContext(io) {
-        // Edited pictures are files of our own; picked ones are found through the media store
-        val paths = uris.map {
-            val uri = it.toUri()
-            if (uri.scheme == "file") uri.path.orEmpty() else FileUtil.getRealPathFromUri(context, uri)
+        val copies = File(context.cacheDir, "upload/${UUID.randomUUID()}")
+        try {
+            val paths = uris.map { pathOf(it.toUri(), copies) }
+            ImageUploader(uploads, forumName, settings[SettingKeys.PicWatermarkType]).uploadImages(paths, original).first().map { image ->
+                // ImageUploader only returns results that carry picId and picInfo
+                val originPic = checkNotNull(image.picInfo).originPic
+                "#(pic,${image.picId},${originPic.width},${originPic.height})"
+            }
+        } finally {
+            copies.deleteRecursively()
         }
-        ImageUploader(uploads, forumName, settings[SettingKeys.PicWatermarkType]).uploadImages(paths, original).first().map { image ->
-            // ImageUploader only returns results that carry picId and picInfo
-            val originPic = checkNotNull(image.picInfo).originPic
-            "#(pic,${image.picId},${originPic.width},${originPic.height})"
-        }
+    }
+
+    /**
+     * Where the picture at [uri] is as a file. Edited pictures are files of our own, and most
+     * picked ones are found through the media store; one given only to be read, such as a photo
+     * just taken or a cloud album's, is copied into [copies].
+     */
+    private fun pathOf(uri: Uri, copies: File): String {
+        if (uri.scheme == "file") return uri.path.orEmpty()
+        runCatching { FileUtil.getRealPathFromUri(context, uri) }.getOrNull()
+            ?.takeIf { it.isNotEmpty() && File(it).canRead() }
+            ?.let { return it }
+        copies.mkdirs()
+        val copy = File(copies, "${UUID.randomUUID()}.jpg")
+        val input = context.contentResolver.openInputStream(uri) ?: throw FileNotFoundException(uri.toString())
+        input.use { from -> copy.outputStream().use { from.copyTo(it) } }
+        return copy.path
     }
 
     /** The business fields as TiebaLite has always sent them; the data source adds the common ones. */

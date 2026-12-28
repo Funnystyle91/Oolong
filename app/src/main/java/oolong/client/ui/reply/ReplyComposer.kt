@@ -70,6 +70,7 @@ import kotlinx.coroutines.flow.collectLatest
 import oolong.client.R
 import oolong.client.data.emoticon.Emoticon
 import oolong.client.data.emoticon.EmoticonManager
+import oolong.client.data.error.userMessage
 import oolong.client.ui.designsystem.Avatar
 import oolong.client.ui.designsystem.OwnAvatar
 import oolong.client.ui.designsystem.Refocus
@@ -88,6 +89,7 @@ import oolong.core.designsystem.theme.LocalReduceMotion
 import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.PressFeedback
 import oolong.core.designsystem.theme.pressScale
+import oolong.core.network.TiebaServerException
 import kotlin.math.roundToInt
 
 /** Whom a reply answers, shown as a chip at the top of the composer; null answers the thread. */
@@ -102,7 +104,7 @@ data class ReplyTo(
 
 /** What the person does in the composer. */
 sealed interface ReplyComposerEvent {
-    /** Answer the thread instead of [ReplyTo]. */
+    /** Answer what the page is about, the thread or a floor of it, instead of [ReplyTo]. */
     data object ReplyToThread : ReplyComposerEvent
     data object ToggleFullScreen : ReplyComposerEvent
     data object DismissNotice : ReplyComposerEvent
@@ -133,6 +135,7 @@ private val ChipShape = Corners.full
  *   dragged, so the text takes the room left
  * @param handle the drag handle at the top, which the host wires to resize the composer
  * @param hasTail whether a little tail is set in settings, which shows the chip that turns it off
+ * @param canDropReplyTo whether the reply can be turned from [replyTo] to what the page is about
  * @param mentions whom an `@` being typed may mean, under the text
  */
 @Composable
@@ -148,6 +151,7 @@ fun ReplyComposerContent(
     onEvent: (ReplyComposerEvent) -> Unit,
     handle: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    canDropReplyTo: Boolean = true,
     mentions: @Composable () -> Unit = {},
     onThumbnailPlaced: (index: Int, bounds: Rect) -> Unit = { _, _ -> },
 ) {
@@ -163,7 +167,7 @@ fun ReplyComposerContent(
                     .padding(start = 12.dp, end = 12.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ReplyToChip(replyTo, onDrop = { onEvent(ReplyComposerEvent.ReplyToThread) })
+                ReplyToChip(replyTo, enabled = !state.busy, onDrop = { onEvent(ReplyComposerEvent.ReplyToThread) }.takeIf { canDropReplyTo })
             }
         }
         Reveal(replyTo?.quote?.takeIf { fullScreen && it.isNotBlank() }, contentKey = { it }) { quote ->
@@ -222,6 +226,7 @@ fun ReplyComposerContent(
         Reveal(state.images.takeIf { it.isNotEmpty() }) { images ->
             PictureStrip(
                 images = images,
+                enabled = !state.busy,
                 onAdd = { onEvent(ReplyComposerEvent.PickImages) },
                 onRemove = { onEvent(ReplyComposerEvent.RemoveImage(it)) },
                 onEdit = { onEvent(ReplyComposerEvent.EditImage(it)) },
@@ -243,6 +248,7 @@ fun ReplyComposerContent(
                         text = stringResource(id = R.string.origin_image),
                         icon = Symbols.Hd,
                         checked = state.originalImages,
+                        enabled = !state.busy,
                         onCheckedChange = { onEvent(ReplyComposerEvent.SetOriginalImages(it)) },
                     )
                 }
@@ -251,6 +257,7 @@ fun ReplyComposerContent(
                         text = stringResource(id = R.string.reply_little_tail),
                         icon = Symbols.Gesture,
                         checked = state.withTail,
+                        enabled = !state.busy,
                         onCheckedChange = { onEvent(ReplyComposerEvent.SetWithTail(it)) },
                     )
                 }
@@ -264,6 +271,7 @@ fun ReplyComposerContent(
         ) {
             PanelButton(
                 shown = state.panel == ReplyPanelType.EMOJI,
+                enabled = !state.busy,
                 onClick = {
                     onEvent(
                         ReplyComposerEvent.ShowPanel(
@@ -275,7 +283,7 @@ fun ReplyComposerContent(
             ComposerIconButton(
                 icon = Symbols.Image,
                 contentDescription = stringResource(id = R.string.insert_photo),
-                enabled = canAttachImages && state.images.size < MaxImages,
+                enabled = !state.busy && canAttachImages && state.images.size < MaxImages,
                 badge = state.images.size.takeIf { it > 0 },
                 onClick = { onEvent(ReplyComposerEvent.PickImages) },
             )
@@ -340,7 +348,7 @@ fun RowScope.ReplyCapsuleContent(portrait: String, draft: String) {
                     append(stringResource(id = R.string.reply_draft))
                 }
                 append("  ")
-                append(draft.replace('\n', ' '))
+                append(MentionCode.Pattern.replace(draft) { "@" + it.groupValues[2] }.replace('\n', ' '))
             }
         },
         fontSize = 14.sp,
@@ -358,13 +366,13 @@ const val MaxImages = 9
 private val MaxCompactTextHeight = 140.dp
 
 @Composable
-private fun ReplyToChip(replyTo: ReplyTo, onDrop: () -> Unit) {
+private fun ReplyToChip(replyTo: ReplyTo, enabled: Boolean, onDrop: (() -> Unit)?) {
     val colors = ExtendedTheme.colors
     Row(
         modifier = Modifier
             .height(28.dp)
             .background(colors.chip, ChipShape)
-            .padding(start = 8.dp, end = 2.dp),
+            .padding(start = 8.dp, end = if (onDrop != null) 2.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -396,32 +404,40 @@ private fun ReplyToChip(replyTo: ReplyTo, onDrop: () -> Unit) {
                 color = colors.textSecondary,
             )
         }
-        ComposerIconButton(
-            icon = Symbols.Close,
-            contentDescription = stringResource(id = R.string.reply_to_thread),
-            onClick = onDrop,
-            size = 24.dp,
-            iconSize = 14.dp,
-        )
+        if (onDrop != null) {
+            ComposerIconButton(
+                icon = Symbols.Close,
+                contentDescription = stringResource(id = R.string.reply_to_thread),
+                onClick = onDrop,
+                enabled = enabled,
+                size = 24.dp,
+                iconSize = 14.dp,
+            )
+        }
     }
 }
 
 @Composable
 private fun ReplyErrorRow(error: ReplyError, onEvent: (ReplyComposerEvent) -> Unit) {
-    val unknown = stringResource(id = R.string.error_unknown)
+    val context = LocalContext.current
     val text = when (error) {
-        is ReplyError.Verification -> stringResource(id = R.string.reply_error_verification)
-        is ReplyError.Upload -> stringResource(id = R.string.reply_error_upload, error.message.ifEmpty { unknown })
-        is ReplyError.Send -> stringResource(id = R.string.reply_error_send, error.message.ifEmpty { unknown })
+        is ReplyError.Verification -> stringResource(if (error.canVerify) R.string.reply_error_verification else R.string.reply_error_verification_external)
+        is ReplyError.Upload -> stringResource(id = R.string.reply_error_upload, error.cause.userMessage(context))
+        is ReplyError.Send -> stringResource(id = R.string.reply_error_send, error.cause.userMessage(context))
     }
     NoticeRow(
         icon = if (error is ReplyError.Verification) Symbols.VerifiedUser else Symbols.Warning,
         text = text,
     ) {
-        if (error is ReplyError.Verification && error.canVerify) {
-            RowButton(stringResource(id = R.string.reply_verify)) { onEvent(ReplyComposerEvent.Verify) }
-        } else {
-            RowButton(stringResource(id = R.string.reply_official_client)) {
+        when {
+            error is ReplyError.Verification && error.canVerify ->
+                RowButton(stringResource(id = R.string.reply_verify)) { onEvent(ReplyComposerEvent.Verify) }
+
+            // Turned down by the server, it would be again; anything else may go through the next time
+            error is ReplyError.Upload || error is ReplyError.Send && error.cause !is TiebaServerException ->
+                RowButton(stringResource(id = R.string.button_retry)) { onEvent(ReplyComposerEvent.Send) }
+
+            else -> RowButton(stringResource(id = R.string.reply_official_client)) {
                 onEvent(ReplyComposerEvent.OpenOfficialClient)
             }
         }
@@ -482,6 +498,7 @@ internal fun ToggleChip(
     text: String,
     icon: ImageVector,
     checked: Boolean,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     val colors = ExtendedTheme.colors
@@ -495,6 +512,7 @@ internal fun ToggleChip(
             .background(background, ChipShape)
             .toggleable(
                 value = checked,
+                enabled = enabled,
                 interactionSource = press,
                 indication = PressFeedback.overlay(ChipShape),
                 role = Role.Checkbox,
@@ -534,6 +552,9 @@ internal fun Modifier.springHeight(): Modifier {
 
 private const val Unmeasured = -1f
 
+/** How far a control that can't be used now fades. */
+private const val ContentAlphaDisabled = 0.38f
+
 /** A picture added to the reply, as it shows under the text. */
 private val ThumbnailSize = 80.dp
 
@@ -542,7 +563,7 @@ private val RemoveTarget = 36.dp
 
 /** The emoticons button, whose icon turns into the keyboard's while the panel shows. */
 @Composable
-internal fun PanelButton(shown: Boolean, onClick: () -> Unit) {
+internal fun PanelButton(shown: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     val colors = ExtendedTheme.colors
     val turn = remember { Animatable(if (shown) 1f else 0f, Motion.ProgressThreshold) }
     LaunchedEffect(shown) { turn.animateTo(if (shown) 1f else 0f, Motion.snap(Motion.ProgressThreshold)) }
@@ -553,7 +574,8 @@ internal fun PanelButton(shown: Boolean, onClick: () -> Unit) {
         modifier = Modifier
             .pressScale(interactions)
             .size(38.dp)
-            .clickable(interactionSource = interactions, indication = PressFeedback.overlay(CircleShape), role = Role.Button, onClick = onClick),
+            .graphicsLayer { alpha = if (enabled) 1f else ContentAlphaDisabled }
+            .clickable(interactionSource = interactions, indication = PressFeedback.overlay(CircleShape), enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -697,6 +719,7 @@ private fun SendButton(busy: Boolean, enabled: Boolean, onClick: () -> Unit) {
 @Composable
 internal fun PictureStrip(
     images: ImmutableList<String>,
+    enabled: Boolean,
     onAdd: () -> Unit,
     onRemove: (Int) -> Unit,
     onEdit: (Int) -> Unit,
@@ -711,6 +734,7 @@ internal fun PictureStrip(
         itemsIndexed(images, key = { _, uri -> uri }) { index, uri ->
             PictureThumbnail(
                 uri = uri,
+                enabled = enabled,
                 onEdit = { onEdit(index) },
                 onRemove = { onRemove(index) },
                 onPlaced = { onPlaced(index, it) },
@@ -724,7 +748,7 @@ internal fun PictureStrip(
                         .motionItem(this)
                         .size(ThumbnailSize)
                         .background(colors.chip, Corners.sm)
-                        .clickable(interactionSource = null, indication = PressFeedback.overlay(Corners.sm), role = Role.Button, onClick = onAdd),
+                        .clickable(interactionSource = null, indication = PressFeedback.overlay(Corners.sm), enabled = enabled, role = Role.Button, onClick = onAdd),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -740,7 +764,14 @@ internal fun PictureStrip(
 
 /** A picture to be sent: tapping it opens the editor, out of where [onPlaced] tells it is, and its corner removes it. */
 @Composable
-internal fun PictureThumbnail(uri: String, onEdit: () -> Unit, onRemove: () -> Unit, onPlaced: (Rect) -> Unit, modifier: Modifier = Modifier) {
+internal fun PictureThumbnail(
+    uri: String,
+    onEdit: () -> Unit,
+    onRemove: () -> Unit,
+    onPlaced: (Rect) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
     Box(
         modifier = modifier
             .size(ThumbnailSize)
@@ -755,14 +786,14 @@ internal fun PictureThumbnail(uri: String, onEdit: () -> Unit, onRemove: () -> U
                 .size(ThumbnailSize)
                 // Where the editor grows out of, and goes back to
                 .onGloballyPositioned { onPlaced(it.boundsInWindow()) }
-                .clickable(role = Role.Button, onClick = onEdit),
+                .clickable(enabled = enabled, role = Role.Button, onClick = onEdit),
         )
         // Taken in a larger corner than the round mark shows, to be easy to hit
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .size(RemoveTarget)
-                .clickable(role = Role.Button, onClick = onRemove),
+                .clickable(enabled = enabled, role = Role.Button, onClick = onRemove),
             contentAlignment = Alignment.Center,
         ) {
             Box(

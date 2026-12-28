@@ -1050,7 +1050,7 @@ private fun PickStatusRow(
         phase == PickPhase.Spotted && spotted != null -> OptionRow(arrangement = Arrangement.SpaceBetween) {
             val count = spotted.count { it.on }
             Refocus(
-                targetState = if (spotted.isEmpty()) stringResource(R.string.editor_pick_spotted_none) else stringResource(R.string.editor_pick_spotted, count),
+                targetState = stringResource(R.string.editor_pick_spotted, count),
                 contentAlignment = Alignment.CenterStart,
                 modifier = Modifier.padding(start = 12.dp),
             ) { Text(it, color = color, style = style) }

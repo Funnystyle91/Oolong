@@ -27,8 +27,10 @@ import oolong.client.navigation.LocalNavigator
 import oolong.client.navigation.Navigator
 import oolong.client.ui.components.LocalAccount
 import oolong.client.ui.designsystem.AccompanistWebViewClient
+import oolong.client.ui.designsystem.ContextMenuItem
 import oolong.client.ui.designsystem.rememberSaveableWebViewState
 import oolong.client.ui.designsystem.rememberWebViewNavigator
+import oolong.client.ui.designsystem.theme.Symbols
 import oolong.client.ui.webview.WebPageScaffold
 import oolong.client.ui.webview.rememberWebChromeClient
 import oolong.core.network.VerificationChallenge
@@ -65,6 +67,7 @@ fun CaptchaPage(
             navigator.navigateUp()
         })
     }
+    val refresh = stringResource(id = R.string.title_refresh)
     WebPageScaffold(
         initialUrl = key.url,
         state = state,
@@ -72,7 +75,7 @@ fun CaptchaPage(
         client = client,
         chromeClient = rememberWebChromeClient(),
         onClose = { navigator.navigateUp() },
-        menuItems = { emptyList() },
+        menuItems = { listOf(ContextMenuItem(Symbols.Refresh, refresh) { webNavigator.reload() }) },
         attachSession = { webView ->
             WebSessions.instance.attach(webView, account)
             client.install(webView)

@@ -118,7 +118,7 @@ class ImagePickerActivity : AppCompatActivity() {
                 val output = pickerFile("edit")
                 val source = state.edits[original] ?: original
                 editor?.open(EditRequest(source, output), from = { place }, back = { place }) { written ->
-                    if (written) viewModel.edited(original, shared(output))
+                    if (written) viewModel.edited(original, Uri.fromFile(output))
                 }
             },
             onRequestAccess = { permissionLauncher.launch(requestedPermissions) },
@@ -148,7 +148,8 @@ class ImagePickerActivity : AppCompatActivity() {
     private fun shared(file: File): Uri = FileProvider.getUriForFile(this, "$packageName.share.FileProvider", file)
 
     private fun finishWith(uris: List<Uri>) {
-        val result = Intent()
+        // Within the app: an edited picture goes back as the file it is, so it can be edited on
+        val result = Intent().setClass(this, ImagePickerActivity::class.java)
         if (uris.isNotEmpty()) {
             result.clipData = ClipData.newRawUri(null, uris.first()).apply {
                 uris.drop(1).forEach { addItem(ClipData.Item(it)) }

@@ -12,6 +12,7 @@ import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -30,6 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
@@ -372,6 +375,14 @@ class PrivateMessageRepository @Inject constructor(
         }
     }
 
+    /** Asks to connect now rather than when the wait after a failure is over. */
+    private val reconnects = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** Connects again at once after a failure, as the user asks for it. */
+    fun reconnect() {
+        reconnects.tryEmit(Unit)
+    }
+
     private fun follow(uid: Long): Flow<PrivateMessageSync> = flow {
         following = true
         var failures = 0
@@ -414,7 +425,7 @@ class PrivateMessageRepository @Inject constructor(
                 failures++
                 emit(PrivateMessageSync.Failed(e))
                 server.close()
-                delay(RetryDelaysMillis[(failures - 1).coerceAtMost(RetryDelaysMillis.lastIndex)])
+                withTimeoutOrNull(RetryDelaysMillis[(failures - 1).coerceAtMost(RetryDelaysMillis.lastIndex)]) { reconnects.first() }
             }
         }
     }.onCompletion {
