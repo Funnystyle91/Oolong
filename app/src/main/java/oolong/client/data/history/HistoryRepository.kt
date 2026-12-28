@@ -15,6 +15,11 @@ import oolong.client.model.HistoryEntry
 import oolong.client.model.ThreadHistoryInfoBean
 import javax.inject.Inject
 
+/** Entries deleted from the history, for as long as they can be put back. */
+class DeletedHistory internal constructor(internal val entries: List<HistoryEntity>)
+
+private const val MAX_IDS = 500
+
 /** The threads and forums the current account visited, most recent first; another account's when it is switched to. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class HistoryRepository @Inject constructor(
@@ -54,10 +59,15 @@ class HistoryRepository @Inject constructor(
         }
     }.flowOn(io)
 
-    suspend fun delete(entry: HistoryEntry) = withContext(io) { dao.delete(entry.id) }
+    /** Deletes the entries with [ids], and returns what [restore] puts them back with. */
+    suspend fun delete(ids: Collection<Long>): DeletedHistory = withContext(io) {
+        // In parts, as a statement only takes so many values
+        val parts = ids.chunked(MAX_IDS)
+        DeletedHistory(parts.flatMap { dao.byIds(it) }).also { parts.forEach { dao.delete(it) } }
+    }
 
-    /** Deletes the entries with [ids]. */
-    suspend fun delete(ids: Collection<Long>) = withContext(io) { dao.delete(ids) }
+    /** Puts back what was just deleted. */
+    suspend fun restore(deleted: DeletedHistory) = withContext(io) { dao.restore(deleted.entries) }
 
     /** Deletes the current account's visits from [since] on, or all of them when it is null. */
     suspend fun clear(since: Long? = null) = withContext(io) {

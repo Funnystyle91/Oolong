@@ -152,6 +152,7 @@ fun HistoryScreen(
         dialogState = clearDialog,
         onConfirm = { onClear(clearing) },
         confirmText = stringResource(id = R.string.history_clear),
+        destructive = true,
         title = {
             Text(
                 text = stringResource(
@@ -166,9 +167,11 @@ fun HistoryScreen(
     ) {
         Text(text = stringResource(id = R.string.history_clear_message))
     }
-    val clearItems = HistoryRange.entries.map { range ->
+    // A range with nothing in it has nothing to clear
+    val clearItems = HistoryRange.entries.filter(state::has).map { range ->
         ContextMenuItem(
             icon = if (range == HistoryRange.All) Symbols.Delete else Symbols.Schedule,
+            destructive = true,
             label = stringResource(
                 id = when (range) {
                     HistoryRange.LastHour -> R.string.history_clear_last_hour
@@ -252,7 +255,7 @@ fun HistoryScreen(
                                     )
                                 }
                             }
-                        } else {
+                        } else if (HistoryTab.entries.any { !state.list(it).isEmpty } || state.query.isNotBlank()) {
                             Row {
                                 ActionItem(icon = Symbols.Checklist, contentDescription = stringResource(id = R.string.history_select), onClick = { onStartSelecting(null) })
                                 MenuIconButton(icon = Symbols.MoreVert, contentDescription = stringResource(id = R.string.btn_more), items = { clearItems })

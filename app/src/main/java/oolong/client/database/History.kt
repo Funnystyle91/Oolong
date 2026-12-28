@@ -6,6 +6,7 @@ import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Transaction
@@ -84,6 +85,13 @@ interface HistoryDao {
             revisit(existing.id, history.title, history.extras, history.avatar, history.username, history.replies, timestamp)
         }
     }
+
+    @Query("SELECT * FROM history WHERE id IN (:ids)")
+    suspend fun byIds(ids: Collection<Long>): List<HistoryEntity>
+
+    /** Puts deleted entries back as they were, but for what was visited again since. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun restore(entries: List<HistoryEntity>)
 
     /** Returns how many rows were deleted. */
     @Query("DELETE FROM history WHERE id = :id")

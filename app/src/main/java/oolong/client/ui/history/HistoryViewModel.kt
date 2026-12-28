@@ -20,9 +20,11 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import oolong.client.R
 import oolong.client.arch.Actions
 import oolong.client.arch.MessageController
+import oolong.client.data.history.DeletedHistory
 import oolong.client.data.history.HistoryRepository
 import oolong.client.model.HistoryEntry
 import java.util.Calendar
@@ -48,6 +50,8 @@ data class HistoryList<T : HistoryEntry>(
     val sections: ImmutableList<HistorySection<T>> = persistentListOf(),
     /** Whether older visits remain to be shown. */
     val hasMore: Boolean = false,
+    /** Whether the visits have been read, so having none means there are none. */
+    val loaded: Boolean = false,
 ) {
     val isEmpty: Boolean get() = sections.isEmpty()
 }
@@ -91,6 +95,16 @@ data class HistoryState(
     val selected: ImmutableSet<Long>? = null,
 ) {
     val selecting: Boolean get() = selected != null
+
+    /** Whether there are visits in [range], as far as is known: lists narrowed to a search don't tell. */
+    fun has(range: HistoryRange): Boolean {
+        val sections = threads.sections + forums.sections
+        return query.isNotEmpty() || when (range) {
+            HistoryRange.LastHour -> sections.any { it.entries.first().time >= System.currentTimeMillis() - 3_600_000 }
+            HistoryRange.Today -> sections.any { it.day == HistoryDay.Today }
+            HistoryRange.All -> sections.isNotEmpty()
+        }
+    }
 
     fun list(tab: HistoryTab): HistoryList<*> = when (tab) {
         HistoryTab.Threads -> threads
@@ -145,9 +159,16 @@ class HistoryViewModel @Inject constructor(
         runCatching { repository.delete(ids) }
             .onSuccess {
                 selected.value = null
-                messages.show(R.string.delete_history_success)
+                offerBack(it)
             }
             .onFailure { messages.showError(R.string.delete_history_failure, it) }
+    }
+
+    /** Says the visits were deleted, with the way to put them back. */
+    private fun offerBack(deleted: DeletedHistory) {
+        viewModelScope.launch {
+            if (messages.ask(R.string.delete_history_success, R.string.button_undo)) repository.restore(deleted)
+        }
     }
 
     /** Narrows both lists to visits that have [text]; empty shows them all again. */
@@ -160,8 +181,8 @@ class HistoryViewModel @Inject constructor(
     fun loadMore(tab: HistoryTab) = limits.update { it + (tab to it.getValue(tab) + PAGE_SIZE) }
 
     fun delete(entry: HistoryEntry) = actions.launch("delete-${entry.id}") {
-        runCatching { repository.delete(entry) }
-            .onSuccess { messages.show(R.string.delete_history_success) }
+        runCatching { repository.delete(listOf(entry.id)) }
+            .onSuccess { offerBack(it) }
             .onFailure { messages.showError(R.string.delete_history_failure, it) }
     }
 
@@ -181,7 +202,7 @@ class HistoryViewModel @Inject constructor(
     private fun <T : HistoryEntry> list(tab: HistoryTab, entries: (limit: Int, query: String) -> Flow<List<T>>): Flow<HistoryList<T>> =
         combine(limits.map { it.getValue(tab) }, query.map { it.trim() }) { limit, query -> limit to query }.distinctUntilChanged().flatMapLatest { (limit, query) ->
             entries(limit, query).map { list ->
-                HistoryList(sectionsOf(list, System.currentTimeMillis()), hasMore = list.size >= limit)
+                HistoryList(sectionsOf(list, System.currentTimeMillis()), hasMore = list.size >= limit, loaded = true)
             }
         }
 

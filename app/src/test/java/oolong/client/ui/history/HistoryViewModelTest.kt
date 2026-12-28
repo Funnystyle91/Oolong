@@ -47,6 +47,16 @@ class HistoryViewModelTest {
     }
 
     @Test
+    fun `only ranges with visits in them can be cleared, unless a search narrows the lists`() {
+        fun state(time: Long, query: String = "") =
+            HistoryState(forums = HistoryList(sectionsOf(listOf(forum(1, time)), System.currentTimeMillis())), query = query)
+
+        assertEquals(HistoryRange.entries.toList(), HistoryRange.entries.filter(state(System.currentTimeMillis())::has))
+        assertEquals(listOf(HistoryRange.All), HistoryRange.entries.filter(state(0)::has))
+        assertEquals(HistoryRange.entries.toList(), HistoryRange.entries.filter(state(0, query = "k")::has))
+    }
+
+    @Test
     fun `a visit before midnight is yesterday's`() {
         val zone = java.util.TimeZone.getTimeZone("Asia/Shanghai")
         // 2025-11-06 00:30 and 2025-11-05 23:30 in Shanghai, then two days before

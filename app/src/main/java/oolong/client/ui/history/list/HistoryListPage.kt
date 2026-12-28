@@ -107,14 +107,18 @@ fun <T : HistoryEntry> HistoryListContent(
             state = lazyListState,
             contentPadding = contentPadding,
         ) {
-            if (selected == null) {
+            // Without a single visit there is nothing to search
+            val none = list.loaded && list.isEmpty && query.isBlank()
+            if (selected == null && !none) {
                 item(key = "search", contentType = "search") { Box(modifier = Modifier.motionItem(this)) { HistorySearchField(query, searchHint, onQueryChange) } }
+            }
+            if (selected == null) {
                 if (historyOff) item(key = "off", contentType = "off") { Box(modifier = Modifier.motionItem(this)) { HistoryOffRow(onTurnOn = onTurnOnHistory) } }
             }
-            if (list.isEmpty && query.isNotBlank()) {
+            if (list.isEmpty && (query.isNotBlank() || (none && !historyOff))) {
                 item(key = "nothing", contentType = "nothing") {
                     Text(
-                        text = stringResource(id = R.string.history_search_nothing),
+                        text = stringResource(id = if (none) R.string.history_empty else R.string.history_search_nothing),
                         style = TextStyles.caption,
                         color = ExtendedTheme.colors.textSecondary,
                         textAlign = TextAlign.Center,
@@ -158,7 +162,7 @@ private fun <T : HistoryEntry> LazyListScope.entries(
                             items = {
                                 listOf(
                                     ContextMenuItem(Symbols.Checklist, select, onClick = { onStartSelecting(entry) }),
-                                    ContextMenuItem(Symbols.Delete, delete, onClick = { onDelete(entry) }),
+                                    ContextMenuItem(Symbols.Delete, delete, destructive = true, onClick = { onDelete(entry) }),
                                 )
                             },
                             onClick = { onOpen(entry) },
