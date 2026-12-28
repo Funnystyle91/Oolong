@@ -58,6 +58,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -206,10 +207,11 @@ class WidgetSetupActivity : AppCompatActivity() {
             }
         }
         // Searched for a moment after typing stops, so each letter doesn't send a request
-        val found by produceState<List<Choice>>(emptyList(), query) {
+        // Null until there is an answer, so that finding none can be told from still looking
+        val found by produceState<List<Choice>?>(null, query) {
             val keyword = query.trim().removeSuffix("吧")
             if (keyword.isEmpty()) {
-                value = emptyList()
+                value = null
                 return@produceState
             }
             delay(SearchDelayMillis)
@@ -227,7 +229,7 @@ class WidgetSetupActivity : AppCompatActivity() {
                 (listOfNotNull(chosen) + known).distinctBy { it.name }
             } else {
                 // The followed forums whose names match first, as they are the likely ones
-                (followed.filter { it.name.contains(keyword, ignoreCase = true) } + found).distinctBy { it.name }
+                (followed.filter { it.name.contains(keyword, ignoreCase = true) } + found.orEmpty()).distinctBy { it.name }
             }
         }
         val forumShows = shows.toShows()
@@ -241,7 +243,7 @@ class WidgetSetupActivity : AppCompatActivity() {
         val listState = rememberLazyListState()
         val searching = query.isNotBlank()
         // Again once the results come, when there is the room to go up into
-        LaunchedEffect(searching, found.isNotEmpty()) {
+        LaunchedEffect(searching, !found.isNullOrEmpty()) {
             if (searching) listState.animateScrollToItem(SearchFieldIndex)
         }
         SetupPage(
@@ -285,6 +287,17 @@ class WidgetSetupActivity : AppCompatActivity() {
             item {
                 Card(first = true, last = choices.isEmpty()) {
                     SearchField(query, onChange = { query = it })
+                }
+            }
+            if (searching && found != null && choices.isEmpty()) {
+                item {
+                    Text(
+                        text = stringResource(R.string.appwidget_search_empty),
+                        style = TextStyles.caption,
+                        color = ExtendedTheme.colors.textSecondary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.lg),
+                    )
                 }
             }
             itemsIndexed(choices, key = { _, it -> it.name }) { index, choice ->

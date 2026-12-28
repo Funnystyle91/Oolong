@@ -60,6 +60,7 @@ import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.settings.components.prefs.GroupHeader
 import oolong.client.ui.settings.components.prefs.PrefsScreen
 import oolong.client.ui.settings.components.prefs.widgets.TextPref
+import oolong.client.util.toastShort
 import oolong.core.designsystem.theme.Corners
 import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.TextStyles
@@ -180,7 +181,7 @@ private fun add(context: Context, kind: Kind) {
     if (kind == Kind.Forum) {
         context.startActivity(setupIntent(context).putExtra(WidgetSetupActivity.EXTRA_PIN, true))
     } else {
-        WidgetPins.pin(context, kind.receiver)
+        if (!WidgetPins.pin(context, kind.receiver)) context.toastShort(R.string.widgets_pin_unsupported)
     }
 }
 

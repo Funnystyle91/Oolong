@@ -67,6 +67,10 @@ object AutoSign {
         }
     }
 
+    /** Whether today's time went by with nothing started, though signing in has run on this device before. */
+    fun wasMissed(context: Context): Boolean =
+        isDue(context) && lastRun(context) != null && attempts(context).first != day(System.currentTimeMillis())
+
     /** Signs in once, [delayMillis] from now, the way the daily alarm does: to see that it gets through. */
     fun test(context: Context, delayMillis: Long): Long {
         val alarms = context.getSystemService(AlarmManager::class.java) ?: return 0L

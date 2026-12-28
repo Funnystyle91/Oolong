@@ -85,11 +85,14 @@ class ForumsWidget : GlanceAppWidget() {
                 loaded == null || (content == null && shown.loading) -> {}
 
                 source == ForumsSource.Followed && !loaded.loggedIn ->
-                    WidgetMessage(context.getString(R.string.appwidget_login), openApp(context))
+                    WidgetMessage(context.getString(R.string.appwidget_login), openLink(context, WidgetLinks.Login))
 
                 content == null -> WidgetMessage(context.getString(R.string.appwidget_load_failed), refreshWidget)
 
-                forums.isEmpty() -> WidgetMessage(context.getString(R.string.appwidget_no_forums), openApp(context))
+                forums.isEmpty() -> WidgetMessage(
+                    context.getString(if (source == ForumsSource.Followed) R.string.appwidget_no_followed_forums else R.string.appwidget_no_forums),
+                    openApp(context),
+                )
 
                 else -> {
                     val columns = (size.width / CellWidth).toInt().coerceIn(2, 5)
