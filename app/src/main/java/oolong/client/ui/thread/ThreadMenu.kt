@@ -95,13 +95,14 @@ internal fun ColumnScope.ThreadMenu(
                 text = stringResource(id = R.string.title_jump_page),
                 icon = Symbols.SwitchAccessShortcut,
                 detail = if (currentPage > 0) "$currentPage / $totalPage" else stringResource(R.string.tip_total_pages, totalPage),
-                enabled = query.canJump,
+                enabled = query.canJump && totalPage > 1,
                 onClick = {
                     onClose()
                     onJumpToPage()
                 },
             )
-            MenuTile(
+            // Storing and reporting take the thread online
+            if (!query.offline) MenuTile(
                 text = stringResource(id = if (stored) R.string.title_collected else R.string.title_collect),
                 checked = stored,
                 role = Role.Switch,
@@ -299,6 +300,7 @@ private fun RowScope.MenuButton(
 @Composable
 internal fun RowScope.ThreadMenuActions(
     canDelete: Boolean,
+    offline: Boolean,
     onEvent: (ThreadEvent) -> Unit,
     onDelete: () -> Unit,
     onClose: () -> Unit,
@@ -307,6 +309,7 @@ internal fun RowScope.ThreadMenuActions(
         onClose()
         onEvent(ThreadEvent.OpenInOfficialClient)
     }
+    if (offline) return
     // Reporting one's own thread means nothing
     if (canDelete) {
         FooterButton(stringResource(id = R.string.title_delete), danger = true) {

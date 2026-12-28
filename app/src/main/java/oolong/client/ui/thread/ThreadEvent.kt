@@ -58,6 +58,9 @@ sealed interface ThreadEvent {
     data object StoreAtLastRead : ThreadEvent
     data object RemoveStore : ThreadEvent
     data class DeletePost(val post: Post) : ThreadEvent
+
+    /** Delete [subPost], a reply inside [post]. */
+    data class DeleteSubPost(val post: Post, val subPost: SubPost) : ThreadEvent
     data object DeleteThread : ThreadEvent
     data class ReadUpTo(val postId: Long) : ThreadEvent
 }
@@ -73,7 +76,7 @@ val ThreadEvent.needsServer: Boolean
     get() = when (this) {
         ThreadEvent.AgreeThread, is ThreadEvent.AgreePost, is ThreadEvent.AgreeSubPost, is ThreadEvent.Vote, is ThreadEvent.Reply,
         is ThreadEvent.StoreAt, ThreadEvent.StoreAtLastRead, ThreadEvent.RemoveStore,
-        is ThreadEvent.DeletePost, ThreadEvent.DeleteThread, is ThreadEvent.Report, ThreadEvent.ReportThread,
+        is ThreadEvent.DeletePost, is ThreadEvent.DeleteSubPost, ThreadEvent.DeleteThread, is ThreadEvent.Report, ThreadEvent.ReportThread,
         -> true
 
         else -> false

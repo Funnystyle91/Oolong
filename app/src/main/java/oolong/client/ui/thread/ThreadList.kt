@@ -62,6 +62,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.collections.immutable.persistentListOf
@@ -110,6 +111,7 @@ import oolong.client.util.toastShort
 import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.PressFeedback
 import oolong.core.designsystem.theme.SmoothCornerShape
+import oolong.core.designsystem.theme.TextStyles
 import oolong.core.designsystem.theme.pressScale
 
 private const val FIRST_POST_KEY = "FirstPost"
@@ -200,7 +202,10 @@ private fun ThreadPosts(
     val options = PostCardOptions(
         threadAuthorId = state.thread?.author?.id ?: firstPost?.author?.id ?: 0L,
         hideBlocked = preferences.hideBlocked,
-        hideReply = preferences.hideReply,
+        // Replying takes an account, and the thread online
+        hideReply = preferences.hideReply || !state.viewer.isLoggedIn || state.query.offline,
+        viewerId = state.viewer.user?.id,
+        offline = state.query.offline,
     )
     val viewerId = state.viewer.user?.id
     val photoViewData = rememberPhotoViewData(state)
@@ -225,11 +230,12 @@ private fun ThreadPosts(
     PullRefresh(
         refreshing = pullRefreshing,
         onRefresh = { onEvent(if (newAtTop) ThreadEvent.LoadPrevious else ThreadEvent.Refresh) },
-        enabled = posts.hasPrevious || state.query.sort.newReplies != NewReplies.AtEnd,
+        // A saved copy stays as it was saved
+        enabled = !state.query.offline,
         indicatorTop = padding.calculateTopPadding(),
         endPull = when {
             firstLoad || posts.hasMore -> EndPull.None
-            state.query.sort.newReplies == NewReplies.AtEnd -> EndPull.Action { onEvent(ThreadEvent.LoadLatest) }
+            state.query.sort.newReplies == NewReplies.AtEnd && !state.query.offline -> EndPull.Action { onEvent(ThreadEvent.LoadLatest) }
             else -> EndPull.Tease
         },
     ) {
@@ -247,7 +253,7 @@ private fun ThreadPosts(
                 item(key = THREAD_HEADER_KEY) { ThreadHeader(state, onEvent, Modifier.motionItem(this, placement = false)) }
             }
             if (state.showsLoadPrevious) {
-                item(key = "LoadPrevious") { Container { LoadPreviousButton(loading = posts.prepend == LoadStatus.Loading, onClick = { onEvent(ThreadEvent.LoadPrevious) }) } }
+                item(key = "LoadPrevious") { Container { LoadPreviousButton(posts.prepend, onClick = { onEvent(ThreadEvent.LoadPrevious) }) } }
             }
             itemsIndexed(
                 items = if (waiting) held.items else posts.items,
@@ -279,17 +285,28 @@ private fun ThreadPosts(
                         startsRule = index == 0,
                         isStoreMark = item.post.id == state.thread?.storeMarkPostId,
                         // The thread's author may delete anyone's reply in it
-                        canDelete = viewerId != null && (item.post.author.id == viewerId || options.threadAuthorId == viewerId),
+                        canDelete = options.canDelete(item.post.author),
                         photoViewData = { photoViewData(item.post, it) },
                         replies = state.floorReplies[item.post.id],
                         collapsible = true,
                     )
                 }
             }
+            if (state.thread != null && !firstLoad && posts.items.isEmpty() && !posts.hasMore && posts.refresh == LoadStatus.Idle) {
+                item(key = "NoReplies") {
+                    Text(
+                        text = stringResource(if (state.query.seeLz) R.string.thread_no_author_replies else R.string.thread_no_replies),
+                        style = TextStyles.bodyCompact,
+                        color = ExtendedTheme.colors.textSecondary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.motionItem(this, placement = false).fillMaxWidth().padding(top = 24.dp, bottom = 8.dp),
+                    )
+                }
+            }
             if (!waiting) loadMoreFooter(
                 append = if (firstLoad) posts.refresh else posts.append,
                 hasMore = posts.hasMore,
-                pullToLoadLatest = state.query.sort.newReplies == NewReplies.AtEnd && !firstLoad,
+                pullToLoadLatest = state.query.sort.newReplies == NewReplies.AtEnd && !firstLoad && !state.query.offline,
                 // While the replies load anew, the floor and the reply header can stay where they were
                 fillScreen = firstLoad && state.thread != null,
                 onRetry = {
@@ -330,7 +347,7 @@ private fun FirstPost(
                 state = state,
                 options = options,
                 isStoreMark = post.id == state.thread?.storeMarkPostId,
-                canDelete = viewerId != null && post.author.id == viewerId,
+                canDelete = viewerId != null && post.author.id == viewerId && !options.offline,
                 photoViewData = { photoViewData(post, it) },
                 onEvent = onEvent,
             )
@@ -460,19 +477,19 @@ private fun Modifier.sortSemantics(sort: ThreadSort): Modifier {
     }
 }
 
-/** Loads the page of replies before those in the list, over them. */
+/** The row over a list that starts partway, loading the page before; after a failure it says so and tries again. */
 @Composable
-internal fun LoadPreviousButton(loading: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun LoadPreviousButton(status: LoadStatus, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(enabled = !loading, onClick = onClick)
+            .clickable(enabled = status != LoadStatus.Loading, onClick = onClick)
             .padding(8.dp),
         contentAlignment = Alignment.Center,
     ) {
         // While the page above loads, the button refocuses into the loader in its place
-        Refocus(targetState = loading) { now ->
-            if (now) {
+        Refocus(targetState = status) { now ->
+            if (now == LoadStatus.Loading) {
                 WavyLoader(modifier = Modifier.size(24.dp))
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -483,7 +500,7 @@ internal fun LoadPreviousButton(loading: Boolean, onClick: () -> Unit, modifier:
                     )
                     Spacer(modifier = Modifier.width(16.dp))
                     Text(
-                        text = stringResource(id = R.string.btn_load_previous),
+                        text = stringResource(id = if (now is LoadStatus.Error) R.string.sub_posts_load_failed else R.string.btn_load_previous),
                         color = ExtendedTheme.colors.text,
                         fontSize = 14.sp
                     )

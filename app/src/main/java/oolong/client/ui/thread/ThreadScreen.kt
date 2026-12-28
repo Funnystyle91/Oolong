@@ -32,9 +32,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import oolong.client.R
 import oolong.client.data.offline.OfflineThreadInfo
-import oolong.client.model.Post
 import oolong.client.ui.designsystem.ConfirmDialog
 import oolong.client.ui.designsystem.GlassScaffold
 import oolong.client.ui.designsystem.GlassTopBarRowHeight
@@ -71,7 +71,7 @@ fun ThreadScreen(
 ) {
     val jumpDialog = rememberDialogState()
     val deleteDialog = rememberDialogState()
-    var deleting by remember { mutableStateOf<Post?>(null) }
+    var deleting by remember { mutableStateOf<ThreadEvent?>(null) }
     val viewer = state.viewer.user
     val context = LocalContext.current
     val offlineEntry by rememberOfflineEntry(state.query.threadId)
@@ -81,8 +81,8 @@ fun ThreadScreen(
             when (event) {
                 ThreadEvent.OpenMenu -> chrome.openMenu()
 
-                is ThreadEvent.DeletePost -> {
-                    deleting = event.post
+                is ThreadEvent.DeletePost, is ThreadEvent.DeleteSubPost -> {
+                    deleting = event
                     deleteDialog.show()
                 }
 
@@ -157,7 +157,7 @@ fun ThreadScreen(
             overlay = {
                 val thread = state.thread
                 if (thread != null) {
-                    val draft = reply?.editor?.text.orEmpty()
+                    val draft = reply?.restingDraft(thread.id).orEmpty()
                     ReplyChrome(
                         state = chrome,
                         arriving = loadedLate,
@@ -193,6 +193,7 @@ fun ThreadScreen(
                             ThreadMenuFooter(thread.agree, handleEvent, onClose = chrome::close) {
                                 ThreadMenuActions(
                                     canDelete = viewer != null && thread.author.id == viewer.id,
+                                    offline = state.query.offline,
                                     onEvent = onEvent,
                                     onDelete = {
                                         deleting = null
@@ -225,23 +226,32 @@ fun ThreadScreen(
     ConfirmDialog(
         dialogState = deleteDialog,
         onConfirm = {
-            val post = deleting
-            onEvent(if (post == null) ThreadEvent.DeleteThread else ThreadEvent.DeletePost(post))
+            onEvent(deleting ?: ThreadEvent.DeleteThread)
         },
-    ) {
-        Text(
-            text = stringResource(
-                id = R.string.message_confirm_delete,
-                deleting?.let { if (it.floor > 0) stringResource(id = R.string.tip_post_floor, it.floor) else stringResource(id = R.string.this_reply) }
-                    ?: stringResource(id = R.string.this_thread)
+        confirmText = stringResource(id = R.string.title_delete),
+        destructive = true,
+        title = {
+            Text(
+                text = stringResource(
+                    id = R.string.message_confirm_delete,
+                    when (val target = deleting) {
+                        null -> stringResource(id = R.string.this_thread)
+                        is ThreadEvent.DeletePost if target.post.floor > 0 -> stringResource(id = R.string.tip_post_floor, target.post.floor)
+                        else -> stringResource(id = R.string.this_reply)
+                    }
+                )
             )
-        )
-    }
+        },
+    )
 
     PromptDialog(
-        onConfirm = { it.toIntOrNull()?.let { page -> onEvent(ThreadEvent.JumpToPage(page)) } },
+        // Past the end is the last page, which is what a number too large is after
+        onConfirm = { it.toIntOrNull()?.let { page -> onEvent(ThreadEvent.JumpToPage(page.coerceIn(1, state.totalPage.coerceAtLeast(1)))) } },
         dialogState = jumpDialog,
-        onValueChange = { newVal, _ -> "^[0-9]*$".toRegex().matches(newVal) },
+        onValueChange = { newVal, _ -> newVal.length <= MaxPageDigits && newVal.all { it in '0'..'9' } },
+        confirmText = stringResource(id = R.string.button_jump_page),
+        keyboardType = KeyboardType.Number,
+        canConfirm = { (it.toIntOrNull() ?: 0) > 0 },
         title = { Text(text = stringResource(id = R.string.title_jump_page)) },
     ) {
         Text(
@@ -253,3 +263,6 @@ fun ThreadScreen(
         )
     }
 }
+
+/** More than any thread's pages take, and still a number. */
+private const val MaxPageDigits = 6

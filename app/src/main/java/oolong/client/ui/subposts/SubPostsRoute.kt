@@ -85,6 +85,7 @@ fun SubPostsRoute(
 
     val chrome = rememberReplyChromeState()
     val reply = rememberReplyComposer(chrome)
+    reply.floorId = state.post?.id
     val lzRole = stringResource(R.string.tip_lz)
     reply.participants = {
         val current = viewModel.state.value
@@ -129,6 +130,7 @@ fun SubPostsRoute(
             when (event) {
                 SubPostsEvent.Back -> navigator.navigateUp()
                 SubPostsEvent.Retry -> viewModel.retry()
+                SubPostsEvent.Refresh -> viewModel.refresh()
                 SubPostsEvent.LoadMore -> viewModel.loadMore()
                 SubPostsEvent.LoadPrevious -> viewModel.loadPrevious()
                 SubPostsEvent.OpenThread -> navigator.navigate(

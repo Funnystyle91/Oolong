@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import oolong.client.R
 import oolong.client.arch.LoadStatus
 import oolong.client.arch.MessageController
 import oolong.client.arch.Page
@@ -753,39 +754,37 @@ class ThreadViewModelTest {
         coVerify { remote.deletePost(52, "吧名", 9_000, 2, ownPost = true, isSubPost = false, tbs = "page-tbs") }
     }
 
-    @Test
-    fun `the store mark is moved on leaving even though the page closes`() = runTest {
-        val thread = data(listOf(post(2), post(3))).let {
-            it.copy(thread = it.thread!!.copy(collectStatus = 1, collectMarkPid = "2"))
-        }
-        respond(thread)
-        val viewModel = createViewModel()
-        val effects = mutableListOf<ThreadEffect>()
-        backgroundScope.launchCollect(viewModel, effects)
-        runCurrent()
+    private fun storedUpTo(mark: Long, vararg posts: Long) = data(posts.map { post(it) }).let {
+        it.copy(thread = it.thread!!.copy(collectStatus = 1, collectMarkPid = "$mark"))
+    }
 
+    @Test
+    fun `leaving a stored thread asks about the last floor on screen, and moves the mark once told to`() = runTest {
+        respond(storedUpTo(2, 2, 3))
+        val viewModel = createViewModel()
+        runCurrent()
         viewModel.onReadUpTo(3)
+
         val update = viewModel.storeMarkUpdate()
-        assertEquals(3L, update?.id)
+        assertEquals(3, update?.floor)
+        coVerify(exactly = 0) { remote.addStore(any(), any()) }
         viewModel.leaveUpdatingStoreMark(update!!.id)
         viewModel.clear()
         runCurrent()
 
-        assertEquals(listOf<ThreadEffect>(ThreadEffect.NavigateUp), effects)
-        coVerify { remote.addStore(9_000, 3) }
+        coVerify(exactly = 1) { remote.addStore(9_000, 3) }
+        assertEquals(R.string.message_update_collect_mark_success, shown.last())
     }
 
     @Test
-    fun `no store mark update is offered when the mark is already there`() = runTest {
-        val thread = data(listOf(post(2))).let {
-            it.copy(thread = it.thread!!.copy(collectStatus = 1, collectMarkPid = "2"))
+    fun `leaving asks nothing where the mark is already, or when the thread isn't stored`() = runTest {
+        for (thread in listOf(storedUpTo(2, 2), data(listOf(post(2))))) {
+            respond(thread)
+            val viewModel = createViewModel()
+            runCurrent()
+            viewModel.onReadUpTo(2)
+            assertEquals(null, viewModel.storeMarkUpdate())
         }
-        respond(thread)
-        val viewModel = createViewModel()
-        runCurrent()
-
-        viewModel.onReadUpTo(2)
-        assertNull(viewModel.storeMarkUpdate())
     }
 }
 

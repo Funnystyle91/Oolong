@@ -334,7 +334,7 @@ fun ThreadFloor(
             Column(modifier = Modifier.padding(start = GutterStart, end = 16.dp)) {
                 Box(
                     modifier = Modifier.longPressMenu(
-                        items = { postMenuItems(labels, context, post, options.hideReply, isStoreMark, canStore, canDelete, shortcuts, onEvent) },
+                        items = { postMenuItems(labels, context, post, options, isStoreMark, canStore, canDelete, shortcuts, onEvent) },
                         onClick = { onEvent(ThreadEvent.Reply(post)) }.takeIf { !options.hideReply },
                     ),
                 ) {
@@ -578,7 +578,8 @@ private fun TimelineSubPosts(
     val labels = postMenuLabels()
     val subPosts = replies?.subPosts ?: post.subPosts
     val blocks = replies?.blocks ?: item.subPostBlocks
-    val remaining = if (replies?.complete == true) 0 else (post.subPostCount - subPosts.size).coerceAtLeast(0)
+    // A saved copy has only those that came with the page
+    val remaining = if (replies?.complete == true || options.offline) 0 else (post.subPostCount - subPosts.size).coerceAtLeast(0)
     // With nothing else to say under the replies, the link to fold them ends the last one's line
     // rather than taking a row of its own, unless the rules fold that reply away
     val linkRow = replies?.loading == true || replies?.failed == true || remaining > 0
@@ -605,7 +606,7 @@ private fun TimelineSubPosts(
                             isLz = subPost.author.id == options.threadAuthorId,
                             onClick = { onEvent(ThreadEvent.OpenSubPosts(post, subPost.id)) },
                             onAgree = { onEvent(ThreadEvent.AgreeSubPost(subPost)) },
-                            menuItems = { subPostMenuItems(labels, context, post, subPost, options.hideReply, shortcuts, onEvent) },
+                            menuItems = { subPostMenuItems(labels, context, post, subPost, options, shortcuts, onEvent) },
                             foldLong = true,
                             photoViewData = { image -> replyPhotoViewData(context, post, subPost, image) },
                             thumbnails = true,
@@ -760,11 +761,11 @@ private fun ClassicSubPosts(
                     isLz = subPost.author.id == options.threadAuthorId,
                     photoViewData = { image -> replyPhotoViewData(context, post, subPost, image) },
                     onClick = { onEvent(ThreadEvent.OpenSubPosts(post, subPost.id)) },
-                    menuItems = { subPostMenuItems(labels, context, post, subPost, options.hideReply, shortcuts, onEvent) },
+                    menuItems = { subPostMenuItems(labels, context, post, subPost, options, shortcuts, onEvent) },
                 )
             }
         }
-        if (post.subPostCount > post.subPosts.size) {
+        if (post.subPostCount > post.subPosts.size && !options.offline) {
             Text(
                 text = pluralStringResource(id = R.plurals.open_all_sub_posts, count = post.subPostCount, post.subPostCount),
                 style = TextStyles.caption,
@@ -1184,7 +1185,7 @@ fun ThreadFirstPost(
     Box(
         modifier = Modifier.longPressMenu(
             items = {
-                postMenuItems(labels, context, post, options.hideReply, isStoreMark, canStore = true, canDelete, shortcuts) { event ->
+                postMenuItems(labels, context, post, options, isStoreMark, canStore = true, canDelete, shortcuts) { event ->
                     onEvent(if (event is ThreadEvent.Reply) ThreadEvent.Reply(null) else event)
                 }
             },
@@ -1210,7 +1211,7 @@ fun ThreadFirstPost(
                     thread.poll?.let { poll ->
                         PollCard(
                             poll = poll,
-                            canVote = state.viewer.isLoggedIn,
+                            canVote = state.viewer.isLoggedIn && !options.offline,
                             onVote = { onEvent(ThreadEvent.Vote(it)) },
                             modifier = Modifier.padding(horizontal = 16.dp).padding(top = 16.dp),
                         )

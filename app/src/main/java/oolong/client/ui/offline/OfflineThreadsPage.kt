@@ -91,7 +91,12 @@ private fun OfflineThreadRow(thread: OfflineThreadEntity, onOpen: () -> Unit, mo
                     val info = OfflineThreadInfo(thread.threadId, thread.title, thread.forumId, thread.forumName, thread.authorName)
                     offlineMenuItems(context, info, thread, authorFirst = thread.onlyAuthor)
                 },
-                onClick = onOpen.takeIf { readable },
+                onClick = when {
+                    readable -> onOpen
+                    // Tapping what didn't get anywhere tries it again
+                    thread.state == OfflineThreadEntity.Failed -> ({ context.offlineThreads().launch { update(thread.threadId) } })
+                    else -> null
+                },
             )
             .padding(horizontal = Spacing.md, vertical = Spacing.sm),
         verticalArrangement = Arrangement.spacedBy(Spacing.xxs),

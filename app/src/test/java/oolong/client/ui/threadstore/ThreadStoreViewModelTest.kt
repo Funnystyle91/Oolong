@@ -1,12 +1,17 @@
 package oolong.client.ui.threadstore
 
 import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import oolong.client.arch.MessageController
 import oolong.client.arch.Page
+import oolong.client.data.store.StoreChange
 import oolong.client.data.store.ThreadStoreRepository
 import oolong.client.model.StoredThread
 import oolong.client.testing.MainDispatcherRule
@@ -19,7 +24,7 @@ class ThreadStoreViewModelTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 
-    private val repository = mockk<ThreadStoreRepository>()
+    private val repository = mockk<ThreadStoreRepository> { every { changes } returns emptyFlow() }
     private val messages = mockk<MessageController>(relaxed = true)
 
     private fun thread(id: Long) = StoredThread(id, "t$id", null, false, 0, 0, 0, 0)
@@ -38,5 +43,37 @@ class ThreadStoreViewModelTest {
 
         assertEquals(listOf(1L, 3L), viewModel.state.value.items.map { it.threadId })
         verify { messages.showError(any(), any()) }
+    }
+
+    @Test
+    fun `a removed thread comes back to its place when that is undone`() = runTest {
+        coEvery { repository.page(0) } returns Page(listOf(thread(1), thread(2), thread(3)))
+        coEvery { repository.remove(2) } returns Unit
+        coEvery { repository.putBack(thread(2)) } returns Unit
+        coEvery { messages.ask(any(), any()) } returns true
+        val viewModel = ThreadStoreViewModel(repository, messages)
+        runCurrent()
+
+        viewModel.remove(thread(2))
+        runCurrent()
+
+        coVerify { repository.putBack(thread(2)) }
+        assertEquals(listOf(1L, 2L, 3L), viewModel.state.value.items.map { it.threadId })
+    }
+
+    @Test
+    fun `the list follows what thread pages change`() = runTest {
+        val changes = MutableSharedFlow<StoreChange>()
+        every { repository.changes } returns changes
+        coEvery { repository.page(0) } returns Page(listOf(thread(1).copy(maxPostId = 90, newPostCount = 5), thread(2)))
+        val viewModel = ThreadStoreViewModel(repository, messages)
+        runCurrent()
+
+        changes.emit(StoreChange(1, markPostId = 90))
+        changes.emit(StoreChange(2, markPostId = null))
+        runCurrent()
+
+        val left = viewModel.state.value.items.single()
+        assertEquals(90L to 0, left.markPostId to left.newPostCount)
     }
 }

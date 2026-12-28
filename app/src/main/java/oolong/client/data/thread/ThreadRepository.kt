@@ -9,6 +9,8 @@ import oolong.client.arch.IoDispatcher
 import oolong.client.arch.Page
 import oolong.client.arch.query.QueryClient
 import oolong.client.data.offline.OfflineThreads
+import oolong.client.data.store.StoreChange
+import oolong.client.data.store.StoreChanges
 import oolong.client.model.Agree
 import oolong.client.model.BawuType
 import oolong.client.model.ForumSummary
@@ -199,9 +201,10 @@ class ThreadRepository @Inject constructor(
     private val postRemote: PostRemoteDataSource,
     private val emoticons: EmoticonRegistry,
     @IoDispatcher private val io: CoroutineDispatcher,
-    client: QueryClient,
+    private val client: QueryClient,
     private val subPostSort: SubPostSortStore? = null,
     private val offline: OfflineThreads? = null,
+    private val storeChanges: StoreChanges? = null,
 ) {
     /** The threads the server was found to have no pick of replies for. */
     private val withoutPick = ConcurrentHashMap.newKeySet<Long>()
@@ -244,7 +247,17 @@ class ThreadRepository @Inject constructor(
             return ThreadLoad(page = null, posts = Page(emptyList()))
         }
         val page = withContext(io) { data.toThreadPage(orderOf(query), emoticons) }
-        return ThreadLoad(page, page.posts)
+        return ThreadLoad(page.keepingReplyCount(query), page.posts)
+    }
+
+    /**
+     * This page of [query] with the count the thread is known to have when it is its author's
+     * floors alone, as the server then counts only those and every place showing the thread
+     * would tell that.
+     */
+    private fun ThreadPage.keepingReplyCount(query: ThreadQuery): ThreadPage {
+        val known = if (query.seeLz) client.get(Threads, thread.id)?.replyCount else null
+        return if (known == null) this else copy(thread = thread.copy(summary = thread.summary.copy(replyCount = maxOf(known, thread.replyCount))))
     }
 
     /**
@@ -317,10 +330,12 @@ class ThreadRepository @Inject constructor(
 
     suspend fun addStore(threadId: Long, markPostId: Long) = withContext(io) {
         remote.addStore(threadId, markPostId)
+        storeChanges?.tell(StoreChange(threadId, markPostId))
     }
 
     suspend fun removeStore(threadId: Long, forumId: Long, tbs: String?) = withContext(io) {
         remote.removeStore(threadId, forumId, tbs)
+        storeChanges?.tell(StoreChange(threadId, markPostId = null))
     }
 
     suspend fun deletePost(
@@ -337,6 +352,10 @@ class ThreadRepository @Inject constructor(
             remote.deleteThread(thread.forum.id, thread.forum.name, thread.id, ownThread, tbs = tbs)
         }.also { changed(thread.id) }
 }
+
+/** This post after its reply [subPostId] was deleted. */
+fun Post.without(subPostId: Long): Post =
+    copy(subPosts = subPosts.filterNot { it.id == subPostId }.toImmutableList(), subPostCount = (subPostCount - 1).coerceAtLeast(0))
 
 /** Whether the orders the server tells it has for the thread's replies include its pick. */
 private val PbPageResponseData.hasPick: Boolean

@@ -145,6 +145,8 @@ fun ThreadRoute(
         if (offeredStoreUpdate || from != ThreadPageFrom.FROM_STORE || extra !is ThreadPageFromStoreExtra) {
             return@LaunchedEffect
         }
+        // Offered once there is a thread to go on in
+        viewModel.state.first { it.thread != null }
         offeredStoreUpdate = true
         val load = AppToast.ask(
             resources.getString(R.string.message_store_thread_update, extra.maxFloor),
@@ -157,18 +159,15 @@ fun ThreadRoute(
     // Kept with the dialog, which is shown again after the page is made anew, so it never asks about no floor
     var storeMarkPostId by rememberSaveable { mutableStateOf<Long?>(null) }
     var storeMarkFloor by rememberSaveable { mutableIntStateOf(0) }
-    // Only a stored thread may ask about its store mark on leaving; any other leaves by the navigation's
-    // own back, so the gesture peeks
-    MyBackHandler(enabled = chrome.surface == ChromeSurface.None && state.thread?.isStored == true) {
-        val update = viewModel.storeMarkUpdate()
-        if (update != null) {
-            storeMarkPostId = update.id
-            storeMarkFloor = update.floor
-            storeMarkDialog.show()
-        } else {
-            navigator.navigateUp()
-        }
+    fun leave() {
+        val update = viewModel.storeMarkUpdate() ?: return navigator.navigateUp()
+        storeMarkPostId = update.id
+        storeMarkFloor = update.floor
+        storeMarkDialog.show()
     }
+    // Only a stored thread asks about its store mark on leaving; any other leaves by the navigation's
+    // own back, so the gesture peeks
+    MyBackHandler(enabled = chrome.surface == ChromeSurface.None && state.thread?.isStored == true, onBack = ::leave)
     ConfirmDialog(
         dialogState = storeMarkDialog,
         onConfirm = { storeMarkPostId?.let(viewModel::leaveUpdatingStoreMark) ?: navigator.navigateUp() },
@@ -229,7 +228,7 @@ fun ThreadRoute(
             if (current.query.offline && event.needsServer) {
                 context.toastShort(R.string.offline_unavailable)
             } else when (event) {
-                ThreadEvent.Back -> navigator.navigateUp()
+                ThreadEvent.Back -> leave()
                 ThreadEvent.Refresh -> viewModel.refresh()
                 ThreadEvent.Retry -> viewModel.retry()
                 ThreadEvent.LoadMore -> viewModel.loadMore()
@@ -342,6 +341,7 @@ fun ThreadRoute(
                 ThreadEvent.StoreAtLastRead -> viewModel.addStore()
                 ThreadEvent.RemoveStore -> viewModel.removeStore()
                 is ThreadEvent.DeletePost -> viewModel.deletePost(event.post)
+                is ThreadEvent.DeleteSubPost -> viewModel.deleteSubPost(event.post, event.subPost)
                 ThreadEvent.DeleteThread -> viewModel.deleteThread()
                 is ThreadEvent.ReadUpTo -> viewModel.onReadUpTo(event.postId)
             }

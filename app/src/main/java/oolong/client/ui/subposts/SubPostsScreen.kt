@@ -92,6 +92,7 @@ import oolong.client.ui.thread.SubPostStyle
 import oolong.client.ui.thread.ThreadEvent
 import oolong.client.ui.thread.ThreadFloor
 import oolong.client.ui.thread.ThreadPreferences
+import oolong.client.ui.thread.canDelete
 import oolong.client.ui.thread.floorIndent
 import oolong.client.ui.thread.floorRule
 import oolong.client.ui.thread.floorRuleColor
@@ -152,7 +153,7 @@ fun SubPostsScreen(
         if (canReply && replyAvatar != null) {
             ReplyChrome(
                 state = chrome,
-                replyCapsule = { ReplyCapsuleContent(replyAvatar, reply?.editor?.text.orEmpty()) },
+                replyCapsule = { ReplyCapsuleContent(replyAvatar, reply?.restingDraft(state.threadId, state.post?.id).orEmpty()) },
                 actions = null,
                 menu = null,
                 menuFooter = {},
@@ -168,7 +169,7 @@ fun SubPostsScreen(
         }
     }
     val content: @Composable (PaddingValues) -> Unit = { padding ->
-        SubPostsContent(state, preferences, listState, padding, handleEvent)
+        SubPostsContent(state, preferences, listState, padding, isSheet, handleEvent)
     }
 
     if (isSheet) {
@@ -206,14 +207,14 @@ fun SubPostsScreen(
                         IconButton(onClick = { onEvent(SubPostsEvent.Back) }) {
                             Icon(
                                 imageVector = Symbols.ArrowBack,
-                                contentDescription = stringResource(id = R.string.btn_close)
+                                contentDescription = stringResource(id = R.string.button_back)
                             )
                         }
                     },
                     actions = {
                         IconButton(onClick = { onEvent(SubPostsEvent.OpenThread) }) {
                             Icon(
-                                imageVector = Symbols.OpenInBrowser,
+                                imageVector = Symbols.Article,
                                 contentDescription = stringResource(id = R.string.btn_open_origin_thread)
                             )
                         }
@@ -229,15 +230,18 @@ fun SubPostsScreen(
     ConfirmDialog(
         dialogState = deleteDialog,
         onConfirm = { onEvent(SubPostsEvent.Delete(deleting)) },
-    ) {
-        Text(
-            text = stringResource(
-                id = R.string.message_confirm_delete,
-                if (deleting == null && state.post != null) stringResource(id = R.string.tip_post_floor, state.post.floor)
-                else stringResource(id = R.string.this_reply)
+        confirmText = stringResource(id = R.string.title_delete),
+        destructive = true,
+        title = {
+            Text(
+                text = stringResource(
+                    id = R.string.message_confirm_delete,
+                    if (deleting == null && state.post != null) stringResource(id = R.string.tip_post_floor, state.post.floor)
+                    else stringResource(id = R.string.this_reply)
+                )
             )
-        )
-    }
+        },
+    )
 }
 
 @Composable
@@ -246,6 +250,7 @@ private fun SubPostsContent(
     preferences: ThreadPreferences,
     listState: LazyListState,
     padding: PaddingValues,
+    isSheet: Boolean,
     onEvent: (SubPostsEvent) -> Unit,
 ) {
     val post = state.post
@@ -258,7 +263,7 @@ private fun SubPostsContent(
     }
     ContentSwap(targetState = face, modifier = Modifier.fillMaxSize()) { shown ->
         when {
-            shown == SubPostsFace.Post && post != null -> SubPostsList(state, post, preferences, listState, padding, onEvent)
+            shown == SubPostsFace.Post && post != null -> SubPostsList(state, post, preferences, listState, padding, isSheet, onEvent)
             else -> Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 if (shown == SubPostsFace.Error && error != null) {
                     remember { StateScreenScope { onEvent(SubPostsEvent.Retry) } }
@@ -280,6 +285,7 @@ private fun SubPostsList(
     preferences: ThreadPreferences,
     listState: LazyListState,
     padding: PaddingValues,
+    isSheet: Boolean,
     onEvent: (SubPostsEvent) -> Unit,
 ) {
     val subPosts = state.subPosts
@@ -308,10 +314,23 @@ private fun SubPostsList(
     val postItem = remember(post, state.postBlock) {
         PostItem(post.copy(subPosts = persistentListOf()), block = state.postBlock)
     }
+    val options = PostCardOptions(
+        threadAuthorId = state.threadAuthorId,
+        hideBlocked = preferences.hideBlocked,
+        hideReply = preferences.hideReply || state.viewerId == null,
+        viewerId = state.viewerId,
+    )
     // In the timeline the floor's rule runs on past the header to the replies
     val rule = floorRuleColor().takeIf { rememberSubPostStyle() == SubPostStyle.Timeline }
     LoadMoreEffect(listState, enabled = subPosts.hasMore && subPosts.append == LoadStatus.Idle, onLoadMore = { onEvent(SubPostsEvent.LoadMore) })
-    PullRefresh(refreshing = false, onRefresh = {}, enabled = false, endPull = if (subPosts.hasMore) EndPull.None else EndPull.Tease) {
+    PullRefresh(
+        refreshing = subPosts.refresh == LoadStatus.Loading && subPosts.items.isNotEmpty(),
+        onRefresh = { onEvent(SubPostsEvent.Refresh) },
+        // Pulled down, a sheet closes instead
+        enabled = !isSheet,
+        indicatorTop = padding.calculateTopPadding(),
+        endPull = if (subPosts.hasMore) EndPull.None else EndPull.Tease,
+    ) {
         MyLazyColumn(
             state = listState,
             contentPadding = padding.plus(PaddingValues(bottom = 8.dp)),
@@ -321,14 +340,14 @@ private fun SubPostsList(
                 // The floor as the thread shows it, its replies listed below instead of inside it
                 ThreadFloor(
                     item = postItem,
-                    options = PostCardOptions(threadAuthorId = state.threadAuthorId, hideBlocked = preferences.hideBlocked, hideReply = preferences.hideReply),
+                    options = options,
                     onEvent = postEvents,
                     listState = listState,
                     key = "Post",
                     startsRule = true,
                     // The page's title names the floor
                     showFloor = false,
-                    canDelete = state.viewerId != null && (post.author.id == state.viewerId || state.threadAuthorId == state.viewerId),
+                    canDelete = options.canDelete(post.author),
                     canStore = false,
                 )
             }
@@ -345,7 +364,7 @@ private fun SubPostsList(
             if (subPosts.hasPrevious) {
                 item(key = "LoadPrevious") {
                     LoadPreviousButton(
-                        loading = subPosts.prepend == LoadStatus.Loading,
+                        status = subPosts.prepend,
                         onClick = { onEvent(SubPostsEvent.LoadPrevious) },
                         modifier = Modifier.motionItem(this, placement = false).floorRule(rule),
                     )
@@ -359,8 +378,9 @@ private fun SubPostsList(
                         post = post,
                         item = item,
                         threadAuthorId = state.threadAuthorId,
-                        canDelete = state.viewerId != null && (item.subPost.author.id == state.viewerId || state.threadAuthorId == state.viewerId),
-                        hideReply = preferences.hideReply,
+                        own = item.subPost.author.id == state.viewerId,
+                        canDelete = options.canDelete(item.subPost.author),
+                        hideReply = options.hideReply,
                         last = index == subPosts.items.lastIndex && !subPosts.hasMore,
                         onEvent = onEvent,
                     )
@@ -402,7 +422,8 @@ private fun SubPostsHeader(count: Int, sort: SubPostSort, rule: Color?, onSort: 
         ) {
             Spacer(modifier = Modifier.width(52.dp))
             Text(text = text, style = TextStyles.label, fontWeight = FontWeight.SemiBold, color = colors.text, modifier = Modifier.weight(1f))
-            SubPostSortButton(sort = sort, onSort = onSort)
+            // One reply has no order
+            if (count > 1) SubPostSortButton(sort = sort, onSort = onSort)
         }
     } else {
         Row(
@@ -414,7 +435,8 @@ private fun SubPostsHeader(count: Int, sort: SubPostSort, rule: Color?, onSort: 
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(text = text, style = TextStyles.name, fontWeight = FontWeight.Bold, color = colors.text, modifier = Modifier.weight(1f))
-            SubPostSortButton(sort = sort, onSort = onSort)
+            // One reply has no order
+            if (count > 1) SubPostSortButton(sort = sort, onSort = onSort)
         }
     }
 }

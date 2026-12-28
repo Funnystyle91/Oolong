@@ -15,8 +15,11 @@ import oolong.client.R
 import oolong.client.data.offline.OfflineThreadInfo
 import oolong.client.data.offline.OfflineThreads
 import oolong.client.database.OfflineThreadEntity
+import oolong.client.ui.designsystem.AppDialog
+import oolong.client.ui.designsystem.AppDialogs
 import oolong.client.ui.designsystem.ContextMenuItem
 import oolong.client.ui.designsystem.theme.Symbols
+import oolong.client.util.toastShort
 
 @EntryPoint
 @InstallIn(SingletonComponent::class)
@@ -62,13 +65,37 @@ fun offlineMenuItems(
         threads.launch(block)
     }
     if (entry == null) {
-        val all = ContextMenuItem(Symbols.Download, context.getString(R.string.offline_save_all)) { run { save(info, onlyAuthor = false) } }
-        val author = ContextMenuItem(Symbols.Download, context.getString(R.string.offline_save_author)) { run { save(info, onlyAuthor = true) } }
+        fun begin(onlyAuthor: Boolean) {
+            run { save(info, onlyAuthor) }
+            context.toastShort(R.string.toast_offline_started)
+        }
+        val all = ContextMenuItem(Symbols.Download, context.getString(R.string.offline_save_all)) { begin(onlyAuthor = false) }
+        val author = ContextMenuItem(Symbols.Download, context.getString(R.string.offline_save_author)) { begin(onlyAuthor = true) }
         return if (authorFirst) listOf(author, all) else listOf(all, author)
     }
-    return listOfNotNull(
-        ContextMenuItem(Symbols.Refresh, context.getString(R.string.offline_update)) { run { update(info.threadId) } }
-            .takeIf { entry.state != OfflineThreadEntity.Saving },
-        ContextMenuItem(Symbols.Delete, context.getString(R.string.offline_delete)) { run { delete(listOf(info.threadId)) } },
+    // Nothing is lost by stopping: what there is to save is still on the server
+    if (entry.state == OfflineThreadEntity.Saving) {
+        return listOf(ContextMenuItem(Symbols.Close, context.getString(R.string.offline_cancel)) { run { delete(listOf(info.threadId)) } })
+    }
+    return listOf(
+        ContextMenuItem(Symbols.Refresh, context.getString(R.string.offline_update)) {
+            run { update(info.threadId) }
+            context.toastShort(R.string.toast_offline_started)
+        },
+        ContextMenuItem(Symbols.Delete, context.getString(R.string.offline_delete), destructive = true) {
+            // It may be the only copy left, so it is asked first
+            AppDialogs.show(
+                AppDialog.Message(
+                    title = context.getString(R.string.offline_delete_confirm),
+                    message = context.getString(
+                        if (entry.state == OfflineThreadEntity.Gone) R.string.offline_delete_gone_note else R.string.offline_delete_note,
+                    ),
+                    confirm = context.getString(R.string.title_delete),
+                    onConfirm = { run { delete(listOf(info.threadId)) } },
+                    cancel = context.getString(R.string.button_cancel),
+                    destructive = true,
+                )
+            )
+        },
     )
 }
