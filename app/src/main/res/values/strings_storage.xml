@@ -9,8 +9,6 @@
     <string name="storage_videos">视频</string>
     <string name="storage_web">网页</string>
     <string name="storage_temporary">临时文件</string>
-    <string name="storage_clear_cache_confirm">清除全部缓存？</string>
-    <string name="storage_clear_cache_note">清除后将在需要时重新加载。</string>
     <string name="storage_clear_message_pictures_confirm">清除私信图片？</string>
     <string name="storage_clear_message_pictures_note">私信文字会保留。图片在再次查看时重新下载，链接已失效的将无法显示。</string>
     <string name="storage_group_extensions">智能扩展</string>

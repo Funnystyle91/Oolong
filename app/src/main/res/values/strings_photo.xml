@@ -13,5 +13,4 @@
     <string name="photo_load_failed">无法加载图片</string>
     <string name="photo_copy">复制</string>
     <string name="photo_select_all">全选</string>
-    <string name="photo_more">更多</string>
 </resources>

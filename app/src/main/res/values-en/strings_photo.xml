@@ -13,5 +13,4 @@
     <string name="photo_load_failed">Couldn\'t load the image</string>
     <string name="photo_copy">Copy</string>
     <string name="photo_select_all">Select all</string>
-    <string name="photo_more">More</string>
 </resources>

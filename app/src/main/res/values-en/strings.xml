@@ -44,7 +44,6 @@
     <string name="web_error_insecure">Can’t make a secure connection</string>
     <string name="web_error_other">Try again later</string>
     <string name="title_pure_read">Reader</string>
-    <string name="tip_login">Sign in to view</string>
     <string name="text_loading">Loading…</string>
     <string name="title_sort">Order</string>
     <string name="sort_hottest">Top</string>
@@ -63,7 +62,6 @@
     <string name="tip_jump_page">Page %1$d of %2$d</string>
     <string name="button_jump_page">Go</string>
     <string name="tip_total_pages">%d pages</string>
-    <string name="title_default">Oolong</string>
     <string name="title_my_collect">Saved</string>
     <string name="title_my_likes">Likes</string>
     <string name="title_offline_threads">Offline threads</string>
@@ -90,7 +88,6 @@
         <item quantity="one">%1$d floor</item>
         <item quantity="other">%1$d floors</item>
     </plurals>
-    <string name="title_dialog_clip_board_tieba_url">Open link from clipboard?</string>
     <string name="likes_tab_threads">Threads</string>
     <string name="likes_tab_replies">Replies</string>
     <string name="likes_reply_meta">%1$s · %2$s</string>
@@ -141,11 +138,9 @@
     <string name="tip_account_error">If your sign-in expires, tap “Add account” and sign in to the same account to renew it.</string>
     <string name="tips_message_reply">New replies: %1$s</string>
     <string name="tips_message_at">New mentions: %1$s</string>
-    <string name="my_info_night">Dark</string>
     <string name="title_theme">Theme</string>
     <string name="title_unfollow">Unfollow</string>
     <string name="tip_no_intro">No bio</string>
-    <string name="toast_add_success">Added</string>
     <string name="toast_unlike_success">Unfollowed</string>
     <string name="toast_unlike_failed">Couldn\'t unfollow: %1$s</string>
     <string name="toast_added_to_black_list">This user is now hidden</string>
@@ -176,8 +171,6 @@
     <string name="poll_closed">Closed</string>
     <string name="button_vote">Vote</string>
     <string name="title_copy_forum_name">Copy forum name</string>
-    <string name="title_clear_picture_cache">Clear image cache</string>
-    <string name="toast_clear_picture_cache_success">Image cache cleared</string>
     <string name="tip_no_little_tail">No signature set</string>
     <string name="tip_permission_storage">Used to save and upload images and change your avatar.</string>
     <string name="tip_no_permission">Permission denied. Some features may not work.</string>
@@ -189,14 +182,12 @@
     <string name="forum_stat_threads">Threads</string>
     <string name="forum_stat_signed_today">Checked in today</string>
     <string name="my_info_service_center">Service center</string>
-    <string name="toast_success">Saved</string>
     <string name="toast_save_profile_failed">Couldn\'t save: %1$s</string>
     <string name="toast_profile_saved">Profile saved</string>
     <string name="toast_upload_portrait_failed">Couldn\'t upload avatar: %1$s</string>
     <string name="toast_upload_portrait_success">Avatar updated</string>
     <string name="toast_server_message">%1$s</string>
     <string name="title_report">Report</string>
-    <string name="tip_empty">Nothing here</string>
     <string name="title_auto_sign">Auto check-in</string>
     <string name="title_forum">%1$s</string>
     <string name="menu_edit_info">Edit profile</string>
@@ -254,7 +245,6 @@
     <string name="title_custom_theme">Custom theme</string>
     <string name="title_dialog_unfollow_forum">Unfollow %s?</string>
     <string name="menu_save_audio">Save audio</string>
-    <string name="title_hot_message_list">Trending topics</string>
     <string name="toast_photo_saved">Saved to your gallery</string>
     <plurals name="toast_saving_pictures">
         <item quantity="one">Saving %1$d image</item>
@@ -405,7 +395,6 @@
     <string name="btn_back_to_top">Back to top</string>
     <string name="dark_color">Dark</string>
     <string name="light_color">Light</string>
-    <string name="title_theme_translucent">Translucent theme</string>
     <string name="title_translucent_text_color">Text color</string>
     <string name="title_translucent_theme_dim">Dim</string>
     <string name="sample_translucent_question">Sample post</string>
@@ -587,10 +576,6 @@
     <string name="insert_mention">Mention someone</string>
     <string name="mention_role_floor">#%d</string>
     <string name="emoticon">Emoticon %s</string>
-    <string name="title_dialog_oksign_battery_optimization">Ignore battery optimization</string>
-    <string name="message_dialog_oksign_battery_optimization">Android 12 and later restrict starting services in the background. Turn off battery optimization for this app so that “Check in to all” can start on time.</string>
-    <string name="button_go_to_ignore_battery_optimization">Open settings</string>
-    <string name="button_dont_remind_again">Don\'t show again</string>
     <string name="toast_auto_sign_missed">Auto check-in didn\'t run on time. Checking in now.</string>
     <string name="link">Link</string>
     <string name="user">User</string>
@@ -999,11 +984,9 @@
     <string name="btn_block">Hide or block</string>
     <string name="text_god_verify">%s expert</string>
     <string name="button_ok">OK</string>
-    <string name="button_sure">OK (%1$d)</string>
     <string name="button_sure_default">OK</string>
     <string name="button_back">Back</string>
     <string name="title_do_not_use_photo_picker">Use in-app image picker</string>
-    <string name="summary_photo_picker_not_supported">The photo picker isn\'t available on this Android version</string>
     <string name="title_picker_all_images">All images</string>
     <string name="title_picker_unnamed_album">Other</string>
     <string name="title_picker_favorites">Favorites</string>
@@ -1025,7 +1008,6 @@
     <string name="desc_picker_select">Select</string>
     <string name="toast_picker_no_camera">Can\'t open the camera</string>
     <string name="title_picker_index">%1$d / %2$d</string>
-    <string name="desc_show">Show</string>
     <string name="desc_input_color">Enter color manually</string>
     <string name="release_to_load_latest_posts">Release to load newest replies</string>
     <string name="pull_to_load_latest_posts">Pull up to load newest replies</string>
@@ -1154,7 +1136,6 @@
     <string name="title_dialog_import_restored">Data before the import restored</string>
     <string name="message_dialog_import_restored">The data imported from Tieba Lite kept the app from opening, so the data from before the import has been put back.</string>
     <string name="message_dialog_crashed">A crash log is kept on this device. You can attach it when reporting the problem.</string>
-    <string name="button_view_crash_log">View</string>
     <string name="message_dialog_crashed_send">A crash log is kept on this device. Sending it to the developer helps fix the problem; it holds no account details.</string>
     <string name="button_send_crash_log">Send</string>
     <string name="button_dont_send_crash_log">Don\'t send</string>
@@ -1266,8 +1247,4 @@
     <string name="shortcut_send_reply">Send reply</string>
     <string name="menu_open_in_new_window">Open in new window</string>
     <string name="menu_open_in_new_window_short">New window</string>
-    <plurals name="title_clean_up_rules">
-        <item quantity="one">Delete %1$d rule that hasn\'t matched in a long time?</item>
-        <item quantity="other">Delete %1$d rules that haven\'t matched in a long time?</item>
-    </plurals>
 </resources>
