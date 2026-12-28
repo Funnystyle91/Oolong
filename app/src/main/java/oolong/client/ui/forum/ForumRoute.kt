@@ -27,6 +27,7 @@ import oolong.client.navigation.NewThreadKey
 import oolong.client.navigation.ProvideNavigator
 import oolong.client.navigation.ThreadKey
 import oolong.client.navigation.UserProfileKey
+import oolong.client.ui.components.OnLogin
 import oolong.client.ui.components.rememberHomeScreenPermission
 import oolong.client.ui.designsystem.ConfirmDialog
 import oolong.client.ui.designsystem.rememberDialogState
@@ -51,9 +52,16 @@ fun ForumRoute(
     val scaffoldState = rememberScaffoldState()
     val unfollowDialog = rememberDialogState()
 
-    ConfirmDialog(dialogState = unfollowDialog, onConfirm = viewModel::unlike) {
-        Text(text = stringResource(id = R.string.title_dialog_unfollow_forum, state.forumName))
-    }
+    ConfirmDialog(
+        dialogState = unfollowDialog,
+        onConfirm = viewModel::unlike,
+        confirmText = stringResource(id = R.string.button_unfollow),
+        destructive = true,
+        title = { Text(text = stringResource(id = R.string.title_dialog_unfollow_forum, state.forumName)) },
+    )
+
+    // Signed in from here, or while this page was under another, the forum is as that user stands in it
+    OnLogin { if (!viewModel.state.value.loggedIn) viewModel.refresh() }
 
     val refusedDefault = stringResource(id = R.string.new_thread_refused)
     val onEvent: (ForumEvent) -> Unit = remember(viewModel, navigator, context, coroutineScope, homeScreen, unfollowDialog, refusedDefault) {

@@ -100,10 +100,11 @@ internal fun ForumThreadList(
         else -> 1f
     }
     val items = list.items
-    val tops = remember(items) { items.filter { it.pinned } }
+    // One the rules let show leads, as the button that folds them is on the first
+    val tops = remember(items) { items.filter { it.pinned && it.block?.hidden != true }.sortedBy { it.blocked } }
     val threads = remember(items) { items.filterNot { it.pinned } }
     // One line alone is not worth folding
-    val foldable = tops.size >= 2
+    val foldable = tops.size >= 2 && !tops.first().blocked
     val folded = foldable && topsFolded
     val peeker = rememberThreadPeeker()
     val onOpenThread = remember(onEvent) { { thread: ThreadSummary -> onEvent(ForumEvent.OpenThread(thread)) } }
@@ -161,7 +162,7 @@ internal fun ForumThreadList(
                                 } else null,
                             )
                         }
-                        Reveal(tops.drop(1).takeIf { foldable && !folded }) { rest ->
+                        Reveal(tops.drop(1).takeIf { it.isNotEmpty() && !folded }) { rest ->
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 rest.forEach { item ->
                                     key(item.thread.id) {

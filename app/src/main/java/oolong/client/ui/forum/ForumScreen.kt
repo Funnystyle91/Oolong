@@ -46,6 +46,7 @@ import oolong.client.data.settings.SettingKeys
 import oolong.client.data.settings.Settings
 import oolong.client.model.ForumDetail
 import oolong.client.model.ForumTab
+import oolong.client.ui.components.ErrorScreen
 import oolong.client.ui.components.FeedCardPlaceholder
 import oolong.client.ui.designsystem.ContentSwap
 import oolong.client.ui.designsystem.EndPull
@@ -56,6 +57,7 @@ import oolong.client.ui.designsystem.LocalChromePadding
 import oolong.client.ui.designsystem.LocalPageAccent
 import oolong.client.ui.designsystem.PullRefresh
 import oolong.client.ui.designsystem.SharedHeaderPager
+import oolong.client.ui.designsystem.chromePadding
 import oolong.client.ui.designsystem.onPageAccent
 import oolong.client.ui.designsystem.pageAccentOrPrimary
 import oolong.client.ui.designsystem.pageWash
@@ -64,7 +66,6 @@ import oolong.client.ui.designsystem.rememberPageScrollState
 import oolong.client.ui.designsystem.rememberScrollProgress
 import oolong.client.ui.designsystem.rememberSharedHeaderState
 import oolong.client.ui.designsystem.sharedHeaderPinned
-import oolong.client.ui.designsystem.states.DefaultErrorScreen
 import oolong.client.ui.designsystem.states.StateScreen
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.Symbols
@@ -151,7 +152,7 @@ private fun ForumContent(
             topBar = {
                 ForumTopBar(
                     onEvent = onEvent,
-                    menu = forumMenu(onEvent, liked = forum.liked),
+                    menu = forumMenu(onEvent, forum, canPost = fab != ForumFab.Post),
                     onPicture = onPicture,
                     title = { ForumBarTitle(forum, onEvent) },
                     hiddenFraction = { away.value },
@@ -235,6 +236,8 @@ private fun ForumContent(
                     PullRefresh(
                         refreshing = refreshing,
                         onRefresh = { onEvent(ForumEvent.Refresh) },
+                        // The floating button refreshes too
+                        revealUnpulled = true,
                         indicatorTop = contentPadding.calculateTopPadding(),
                         endPull = if (currentList.hasMore) EndPull.None else EndPull.Tease,
                         // Comes out over the picture, as the bar's buttons are
@@ -261,7 +264,7 @@ private fun ForumContent(
                         }
                     },
                     errorScreen = {
-                        Box(modifier = Modifier.padding(listPadding)) { DefaultErrorScreen(this@StateScreen) }
+                        Box(modifier = Modifier.chromePadding()) { ErrorScreen(error = (list.refresh as? LoadStatus.Error)?.error) }
                     },
                 ) {
                     // Another order or class loading dims the list it will replace
@@ -299,7 +302,7 @@ private fun ForumLoading(state: ForumState, onEvent: (ForumEvent) -> Unit, modif
             ForumTopBar(
                 onEvent = onEvent,
                 canSearch = false,
-                menu = forumMenu(onEvent, liked = false),
+                menu = forumMenu(onEvent, forum = null),
             )
         },
     ) { contentPadding ->
@@ -314,6 +317,7 @@ private fun ForumLoading(state: ForumState, onEvent: (ForumEvent) -> Unit, modif
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(contentPadding),
+                    errorScreen = { ErrorScreen(error = error?.error) },
                 ) {}
             } else {
                 Column(modifier = Modifier.padding(contentPadding)) {

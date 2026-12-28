@@ -52,7 +52,6 @@ import oolong.core.network.sign.SignRemoteDataSource
 import oolong.core.network.sign.SignResponse
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class ForumRepositoryTest {
@@ -299,10 +298,10 @@ class ForumRepositoryTest {
     }
 
     @Test
-    fun `fails when the rule has no author`() = runTest {
+    fun `a rule with no author has none`() = runTest {
         coEvery { remote.forumRuleDetail(FORUM_ID) } returns ForumRuleDetailResponseData(title = "本吧吧规")
 
-        assertFailsWith<IllegalStateException> { repository.forumRuleDetail(FORUM_ID) }
+        assertNull(repository.forumRuleDetail(FORUM_ID).author)
     }
 }
 

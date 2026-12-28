@@ -66,6 +66,7 @@ import oolong.client.ui.main.mainSearchPadding
 import oolong.client.ui.main.rememberOpenSearchState
 import oolong.client.ui.search.SearchHistoryList
 import oolong.client.ui.search.thread.HeldAlpha
+import oolong.client.ui.search.threadKey
 import oolong.core.designsystem.theme.Motion
 
 @Composable
@@ -96,7 +97,7 @@ fun ForumSearchPostPage(
                         ThreadKey(threadId = post.threadId, postId = post.postId, scrollToReply = true)
                     )
 
-                    else -> navigator.navigate(ThreadKey(threadId = post.threadId))
+                    else -> navigator.navigate(post.threadKey())
                 }
             },
             onOpenUser = { author -> author.id.takeIf { it != 0L }?.let { navigator.navigate(UserProfileKey(it)) } },
@@ -178,7 +179,7 @@ fun ForumSearchPostScreen(
                 )
             },
         ) { paddingValues ->
-            ContentSwap(targetState = searching, modifier = Modifier.fillMaxSize()) { results ->
+            ContentSwap(targetState = searching && input.isNotBlank(), modifier = Modifier.fillMaxSize()) { results ->
                 if (results) {
                     StateScreen(
                         modifier = Modifier.fillMaxSize(),
