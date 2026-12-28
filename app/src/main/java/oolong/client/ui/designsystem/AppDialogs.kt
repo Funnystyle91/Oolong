@@ -48,6 +48,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.core.content.edit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import oolong.client.R
@@ -71,6 +75,8 @@ sealed interface AppDialog {
         val onConfirm: () -> Unit = {},
         val cancel: String? = null,
         val onCancel: () -> Unit = {},
+        /** Whether confirming does what can't be taken back, which its button is red for. */
+        val destructive: Boolean = false,
     ) : AppDialog
 
     /**
@@ -85,8 +91,8 @@ sealed interface AppDialog {
         val onResult: (granted: Boolean, remembered: Boolean) -> Unit,
     ) : AppDialog
 
-    /** Work under way that cannot be left. */
-    data object Loading : AppDialog
+    /** A wait that going back gives up. */
+    class Loading(val onCancel: () -> Unit) : AppDialog
 
     /** What a permission the system is asking for is used for, shown above the system's prompt. */
     class PermissionTip(val title: String, val message: String) : AppDialog
@@ -114,18 +120,30 @@ object AppDialogs {
     }
 
     /** Runs [block] with the loading dialog shown. */
-    suspend fun <T> withLoading(block: suspend () -> T): T {
-        show(AppDialog.Loading)
+    suspend fun <T : Any> withLoading(block: suspend () -> T): T? = coroutineScope {
+        val work = async { block() }
+        val dialog = AppDialog.Loading(onCancel = { work.cancel() })
+        show(dialog)
         try {
-            return block()
+            work.await()
+        } catch (e: CancellationException) {
+            // Given up here, rather than the caller going away
+            ensureActive()
+            null
         } finally {
-            dismiss(AppDialog.Loading)
+            dismiss(dialog)
         }
     }
 
     internal fun remember(context: Context, dialog: AppDialog.Permission, granted: Boolean) {
         permissions(context).edit { putInt(dialog.key, if (granted) PERMISSION_ALLOWED else PERMISSION_DENIED) }
     }
+
+    /** Whether any site's answer was kept. */
+    fun hasRemembered(context: Context): Boolean = permissions(context).all.isNotEmpty()
+
+    /** Forgets every answer kept, so that sites ask again. */
+    fun forgetAll(context: Context) = permissions(context).edit { clear() }
 
     private fun permissions(context: Context) = context.getSharedPreferences("permission", Context.MODE_PRIVATE)
 
@@ -154,10 +172,10 @@ fun AppDialogHost() {
             when (dialog) {
                 is AppDialog.Message -> MessageDialog(dialog)
                 is AppDialog.Permission -> PermissionDialog(dialog)
-                AppDialog.Loading, is AppDialog.PermissionTip -> Unit
+                is AppDialog.Loading, is AppDialog.PermissionTip -> Unit
             }
         }
-        LoadingDialog(visible = AppDialog.Loading in AppDialogs.shown)
+        LoadingDialog(AppDialogs.shown.filterIsInstance<AppDialog.Loading>().lastOrNull())
     }
 }
 
@@ -213,7 +231,7 @@ private fun MessageDialog(dialog: AppDialog.Message) {
         // Something waits for the answer
         cancelable = false,
         buttons = {
-            DialogPositiveButton(text = dialog.confirm ?: stringResource(id = R.string.button_sure_default), onClick = dialog.onConfirm)
+            DialogPositiveButton(text = dialog.confirm ?: stringResource(id = R.string.button_sure_default), destructive = dialog.destructive, onClick = dialog.onConfirm)
             if (dialog.cancel != null) DialogNegativeButton(text = dialog.cancel, onClick = dialog.onCancel)
         },
     ) {
@@ -267,16 +285,21 @@ private fun PermissionDialog(dialog: AppDialog.Permission) {
 }
 
 @Composable
-private fun LoadingDialog(visible: Boolean) {
+private fun LoadingDialog(loading: AppDialog.Loading?) {
     // Kept until it has left
-    var present by remember { mutableStateOf(false) }
-    if (visible) present = true
-    if (!present) return
+    var present by remember { mutableStateOf<AppDialog.Loading?>(null) }
+    if (loading != null) present = loading
+    val shown = present ?: return
     val colors = ExtendedTheme.colors
     AnyPopDialog(
-        onDismiss = { present = false },
-        isActiveClose = !visible,
-        properties = AnyPopDialogProperties(direction = DirectionState.CENTER, dismissOnBackPress = false, dismissOnClickOutside = false),
+        onDismiss = {
+            // Going back gives the wait up; after one that is over this does nothing
+            shown.onCancel()
+            AppDialogs.dismiss(shown)
+            present = null
+        },
+        isActiveClose = loading == null,
+        properties = AnyPopDialogProperties(direction = DirectionState.CENTER, dismissOnClickOutside = false),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

@@ -59,7 +59,8 @@
     <string name="editor_pick_auto">Auto</string>
     <string name="editor_pick_spotting">Looking for private details</string>
     <string name="editor_pick_spotted">%1$d found</string>
-    <string name="editor_pick_spotted_none">Nothing found</string>
+    <string name="editor_pick_spotted_none">No private details found</string>
+    <string name="editor_pick_error">Couldn\'t analyze this picture</string>
     <string name="editor_pick_cancel">Cancel</string>
     <string name="editor_pick_hide_all">Hide</string>
     <string name="editor_unmask">Erase</string>

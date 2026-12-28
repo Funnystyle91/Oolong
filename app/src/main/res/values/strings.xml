@@ -33,6 +33,8 @@
     <string name="web_download_title">下载文件</string>
     <string name="web_download">下载</string>
     <string name="web_download_started">已开始下载</string>
+    <string name="web_download_file">%1$s（%2$s）</string>
+    <string name="toast_nothing_to_open">没有可以打开的应用</string>
     <string name="web_view_image">查看图片</string>
     <string name="web_copy_image_link">复制图片链接</string>
     <string name="web_error_title">无法打开网页</string>
@@ -58,6 +60,7 @@
     <string name="title_main">首页</string>
     <string name="title_jump_page">跳页</string>
     <string name="tip_jump_page">当前 %1$d/%2$d 页</string>
+    <string name="button_jump_page">跳转</string>
     <string name="tip_total_pages">共 %d 页</string>
     <string name="title_default">Oolong</string>
     <string name="title_my_collect">我的收藏</string>
@@ -71,6 +74,11 @@
     <string name="offline_save_author">只保存楼主的楼层</string>
     <string name="offline_update">更新离线版本</string>
     <string name="offline_delete">删除离线版本</string>
+    <string name="offline_cancel">取消保存</string>
+    <string name="offline_delete_confirm">删除离线版本？</string>
+    <string name="offline_delete_note">可以重新保存。</string>
+    <string name="offline_delete_gone_note">原帖已删除，删除离线版本后无法恢复。</string>
+    <string name="toast_offline_started">已开始保存</string>
     <string name="offline_unavailable">离线浏览时不可用</string>
     <string name="offline_channel">离线保存</string>
     <string name="offline_state_saving_pages">正在保存第 %1$d/%2$d 页</string>
@@ -80,6 +88,7 @@
     <plurals name="offline_floors">
         <item quantity="other">%1$d 层</item>
     </plurals>
+    <string name="title_dialog_clip_board_tieba_url">打开剪贴板中的链接？</string>
     <string name="likes_tab_threads">帖子</string>
     <string name="likes_tab_replies">回复</string>
     <string name="likes_reply_meta">%1$s · %2$s</string>
@@ -115,6 +124,7 @@
     <string name="toast_send_to_desktop_failed">无法创建快捷方式：%1$s</string>
     <string name="title_exit_account">退出登录</string>
     <string name="title_copy_bduss">复制 BDUSS</string>
+    <string name="title_dialog_copy_bduss">复制 BDUSS？</string>
     <string name="title_my_tail">我的小尾巴</string>
     <string name="title_new_account">添加账号</string>
     <string name="title_switch_account">切换账号</string>
@@ -135,13 +145,18 @@
     <string name="toast_add_success">已添加</string>
     <string name="toast_unlike_success">已取消关注</string>
     <string name="toast_unlike_failed">无法取消关注：%1$s</string>
+    <string name="toast_added_to_black_list">已屏蔽该用户</string>
+    <string name="toast_added_to_white_list">将始终显示该用户</string>
+    <string name="toast_add_to_list_failed">无法添加：%1$s</string>
     <string name="toast_top_forum_failed">无法置顶：%1$s</string>
+    <string name="toast_unpin_forum_failed">无法取消置顶：%1$s</string>
     <string name="content_top">置顶</string>
     <string name="title_forum_name">%1$s吧</string>
     <string name="toast_sign_success">已签到，经验 +%1$s，今日第 %2$s 位</string>
     <string name="button_sign_in">签到</string>
     <string name="toast_like_success">已关注，第 %s 位关注者</string>
     <string name="tab_forum_latest">最新</string>
+    <string name="tab_forum_sort_by_send">发帖时间</string>
     <string name="tab_forum_good">精华</string>
     <string name="tab_forum_good_class">%1$s · %2$s</string>
     <string name="tab_forum_hot">热门</string>
@@ -172,6 +187,7 @@
     <string name="my_info_service_center">服务中心</string>
     <string name="toast_success">已保存</string>
     <string name="toast_save_profile_failed">无法保存：%1$s</string>
+    <string name="toast_profile_saved">资料已保存</string>
     <string name="toast_upload_portrait_failed">无法上传头像：%1$s</string>
     <string name="toast_upload_portrait_success">已更新头像</string>
     <string name="toast_server_message">%1$s</string>
@@ -192,11 +208,12 @@
     <string name="title_hide_explore">隐藏「动态」入口</string>
     <string name="title_feed_auto_refresh">自动刷新「动态」</string>
     <string name="summary_feed_auto_refresh">打开应用时加载新的推荐与关注</string>
-    <string name="toast_clear_success">清除成功啦( •̀ ω •́ )✧</string>
+    <string name="toast_clear_success">已清除</string>
     <string name="button_retry">重试</string>
     <string name="video_play_failed">无法播放</string>
     <string name="video_offline">网络不可用</string>
     <string name="video_sign_in">登录后才能播放</string>
+    <string name="video_play">播放视频</string>
     <string name="video_speed">播放速度</string>
     <string name="btn_pause">暂停</string>
     <string name="video_pip">小窗播放</string>
@@ -233,13 +250,14 @@
     <string name="title_dialog_unfollow_forum">取消关注%s吧？</string>
     <string name="menu_save_audio">保存语音</string>
     <string name="title_hot_message_list">话题榜</string>
-    <string name="toast_photo_saved">已保存到 %1$s</string>
+    <string name="toast_photo_saved">已保存到相册</string>
     <plurals name="toast_saving_pictures">
         <item quantity="other">正在保存 %1$d 张图片</item>
     </plurals>
     <string name="toast_some_pictures_saved">已保存 %1$d 张，%2$d 张未能保存</string>
     <string name="title_settings_default_sort_type">默认排序</string>
-    <string name="toast_load_failed">无法加载</string>
+    <string name="toast_load_failed">无法加载：%1$s</string>
+    <string name="toast_refresh_failed">无法刷新：%1$s</string>
     <string name="button_undo">撤销</string>
     <string name="title_image_load_type_smart_origin">智能省流量</string>
     <string name="title_image_load_type_smart_load">智能无图</string>
@@ -265,7 +283,8 @@
     <plurals name="new_replies">
         <item quantity="other">新增 %s 条</item>
     </plurals>
-    <string name="title_dialog_clip_board_tieba_url">打开剪贴板中的链接？</string>
+    <string name="toast_clipboard_link">剪贴板中有贴吧链接</string>
+    <string name="toast_clipboard_link_to">剪贴板中有链接：%1$s</string>
     <string name="subtitle_quick_preview_thread">来自%1$s吧，共 %2$s 条回复</string>
     <string name="subtitle_link">网页链接</string>
     <string name="toast_preparing_share_pic">正在下载图片…</string>
@@ -314,6 +333,7 @@
     <string name="history_search_threads">搜索标题、作者或吧名</string>
     <string name="history_search_forums">搜索吧名</string>
     <string name="history_search_nothing">没有符合的记录</string>
+    <string name="history_empty">暂无浏览记录</string>
     <string name="history_select">选择</string>
     <string name="history_select_all">全选</string>
     <string name="history_select_none">全不选</string>
@@ -333,7 +353,7 @@
     <string name="history_clear_message">看过的帖子和逛过的吧都会删除，首页的「经过贴吧」也会随之更新。</string>
     <string name="incognito_on">开启无痕浏览</string>
     <string name="incognito_off">关闭无痕浏览</string>
-    <string name="incognito_explain">看帖、逛吧和搜索都不会留下记录，关闭 App 后自动结束。贴吧那边的记录不受影响。</string>
+    <string name="incognito_explain">浏览帖子、贴吧和搜索均不留下记录，关闭应用后自动结束。贴吧服务器上的记录不受影响。</string>
     <string name="incognito_on_hint">已开启无痕浏览</string>
     <string name="search_aliases_appearance">夜间模式,深色模式,暗色,浅色,跟随系统</string>
     <string name="search_aliases_storage">清除缓存,缓存,清理空间,占用</string>
@@ -468,7 +488,8 @@
     <string name="link_opening_browser">系统浏览器</string>
     <string name="settings_group_sign_mode">签到方式</string>
     <string name="settings_group_accounts">账号</string>
-    <string name="message_exit_account">退出账号 %1$s？退出后需重新登录。</string>
+    <string name="message_exit_account">退出后需重新登录。</string>
+    <string name="title_dialog_exit_account">退出账号 %1$s？</string>
     <string name="title_tieba_links">使用 Oolong 打开贴吧链接</string>
     <string name="value_tieba_links_app">已开启</string>
     <string name="value_tieba_links_browser">未开启</string>
@@ -497,7 +518,7 @@
     <string name="desc_like">赞</string>
     <string name="title_concern">关注</string>
     <string name="title_personalized">推荐</string>
-    <string name="desc_download_pic">下载图片</string>
+    <string name="desc_download_pic">保存图片</string>
     <string name="topic_tag_hot">热</string>
     <string name="topic_tag_new">新</string>
     <string name="title_hot">热门</string>
@@ -526,7 +547,8 @@
     <string name="desc_expand_recent_forums">展开全部最近逛的吧</string>
     <string name="desc_collapse_recent_forums">收起最近逛的吧</string>
     <string name="title_topic">话题</string>
-    <string name="toast_follow_forum_failed">无法关注 %1$s吧</string>
+    <string name="toast_follow_forum_failed">无法关注：%1$s</string>
+    <string name="toast_followed_forum">已关注 %1$s吧</string>
     <string name="hot_num">热度 %s</string>
     <string name="settings_app_icon">应用图标</string>
     <string name="text_stat_threads">帖子</string>
@@ -556,18 +578,21 @@
     <string name="message_dialog_oksign_battery_optimization">Android 12 及以上版本限制后台启动服务。忽略本应用的电池优化后，一键签到才能按时启动。</string>
     <string name="button_go_to_ignore_battery_optimization">前往设置</string>
     <string name="button_dont_remind_again">不再提示</string>
+    <string name="toast_auto_sign_missed">自动签到未能按时运行，正在补签</string>
     <string name="link">链接</string>
     <string name="user">用户</string>
     <string name="title_empty">暂无内容</string>
     <string name="home_empty_login">登录后查看你关注的吧。\n或者你也可以先去逛逛发现？</string>
-    <string name="button_login">去登录</string>
+    <string name="button_login">登录</string>
+    <string name="button_log_in_again">重新登录</string>
+    <string name="toast_login_expired">登录已失效</string>
     <string name="button_go_to_explore">随便看看</string>
     <string name="title_empty_login">未登录</string>
     <string name="title_no_internet_connectivity">无法连接网络</string>
     <string name="title_api_error">无法加载</string>
-    <string name="title_unknown_error">发生了一个奇怪的错误…</string>
+    <string name="title_unknown_error">发生未知错误</string>
     <string name="message_no_internet_connectivity">检查网络后重试</string>
-    <string name="message_unknown_error">哦我的老伙计，我向你保证这真的是一个奇怪的错误……</string>
+    <string name="message_unknown_error">稍后重试</string>
     <string name="btn_reload">重新加载</string>
     <string name="title_not_logged_in">未登录</string>
     <string name="message_not_logged_in">登录后才能查看</string>
@@ -753,6 +778,7 @@
     <string name="settings_block_low_level">过滤低等级用户</string>
     <string name="settings_block_low_level_below">低于</string>
     <string name="settings_block_spoiler">防剧透</string>
+    <string name="toast_spoiler_blocked">已屏蔽「%1$s」%2$d 天</string>
     <string name="settings_block_spoiler_summary">屏蔽一个词 7 天，到期自动解除</string>
     <string name="settings_block_spoiler_hint">作品或剧情的名字</string>
     <string name="button_block_7_days">屏蔽 7 天</string>
@@ -776,9 +802,6 @@
     <string name="settings_blocked_hide">完全隐藏</string>
     <plurals name="rules_count">
         <item quantity="other">%1$d 条</item>
-    </plurals>
-    <plurals name="title_clean_up_rules">
-        <item quantity="other">删除 %1$d 条长期未命中的规则？</item>
     </plurals>
     <string name="title_delete_rule">删除这条规则？</string>
     <string name="settings_block_export">导出规则</string>
@@ -841,17 +864,18 @@
     <string name="new_thread_visibility_all">全场景可见</string>
     <string name="new_thread_visibility_all_detail">吧内、个人主页均可见</string>
     <string name="new_thread_visibility_hidden">个人主页不可见</string>
-    <string name="new_thread_visibility_hidden_detail">个人主页中该贴对其他用户不展示</string>
+    <string name="new_thread_visibility_hidden_detail">其他用户无法在你的个人主页看到这个帖子</string>
     <string name="new_thread_visibility_hidden_short">主页不可见</string>
     <string name="new_thread_statement">内容声明</string>
     <string name="new_thread_statement_none">不声明</string>
     <string name="new_thread_statement_ai">帖子含 AI 内容</string>
-    <string name="new_thread_statement_original">帖子原创声明</string>
-    <string name="new_thread_statement_ai_short">含AI内容</string>
+    <string name="new_thread_statement_original">帖子为原创</string>
+    <string name="new_thread_statement_ai_short">含 AI 内容</string>
     <string name="new_thread_statement_original_short">原创</string>
-    <string name="reply_verify">去验证</string>
+    <string name="reply_verify">验证</string>
     <string name="title_captcha">安全验证</string>
     <string name="reply_error_verification">完成验证后才能发送，内容已保留</string>
+    <string name="reply_error_verification_external">需在官方客户端完成验证后再发送，内容已保留</string>
     <string name="reply_error_upload">无法上传图片：%1$s</string>
     <string name="reply_error_send">无法发送：%1$s</string>
     <string name="reply_hint_thread">回复楼主</string>
@@ -893,6 +917,8 @@
     <string name="btn_copy_all">复制全部</string>
     <string name="title_pick_text">选择文字</string>
     <string name="settings_clipboard_links">识别剪贴板中的链接</string>
+    <string name="title_reset_site_permissions">重置网站权限</string>
+    <string name="toast_site_permissions_reset">已重置网站权限</string>
     <string name="button_select_all">全选</string>
     <string name="button_deselect_all">取消全选</string>
     <string name="title_copy">复制</string>
@@ -917,7 +943,7 @@
     <string name="text_stat_agrees">获赞</string>
     <string name="text_profile_ip_location">IP 属地：%s</string>
     <string name="text_profile_tb_age">吧龄 %s 年</string>
-    <string name="text_profile_user_id">ID: %s</string>
+    <string name="text_profile_user_id">ID：%s</string>
     <string name="title_profile_threads_tab">帖子 %s</string>
     <string name="title_profile_posts_tab">回复 %s</string>
     <string name="title_profile_concern_forums_tab">关注吧 %s</string>
@@ -939,8 +965,8 @@
         <item quantity="other">%s 赞</item>
     </plurals>
     <string name="title_user_hide_post">该用户已隐藏动态</string>
-    <string name="menu_add_user_to_black_list">添加到黑名单</string>
-    <string name="menu_add_user_to_white_list">添加到白名单</string>
+    <string name="menu_add_user_to_black_list">屏蔽该用户</string>
+    <string name="menu_add_user_to_white_list">始终显示该用户</string>
     <string name="menu_black_user">拉黑</string>
     <string name="title_black_user">拉黑 %1$s</string>
     <string name="black_follow">禁止对方关注我</string>
@@ -984,6 +1010,8 @@
     <string name="desc_input_color">手动输入颜色</string>
     <string name="release_to_load_latest_posts">松开加载最新回复</string>
     <string name="pull_to_load_latest_posts">继续上拉加载最新回复</string>
+    <string name="thread_no_replies">暂无回复</string>
+    <string name="thread_no_author_replies">楼主暂无其他回复</string>
     <string name="settings_home_page_show_history_forum">显示最近浏览的吧</string>
     <string name="title_chrome_style">界面风格</string>
     <string name="chrome_style_floating">悬浮</string>
@@ -1084,6 +1112,7 @@
     </plurals>
     <string name="reader_pictures">图片</string>
     <string name="reader_up_to_date">已读到最新</string>
+    <string name="reader_empty">暂无正文</string>
     <string name="title_crash_logs">崩溃日志</string>
     <string name="settings_group_troubleshooting">诊断</string>
     <string name="title_import_legacy">从贴吧 Lite 导入</string>
@@ -1165,7 +1194,7 @@
     <string name="appwidget_forum_description">一个吧的最新、热门或精华帖子</string>
     <string name="appwidget_sign">签到</string>
     <string name="appwidget_signing">签到中</string>
-    <string name="appwidget_level">Lv.%1$d</string>
+    <string name="appwidget_level">Lv %1$d</string>
     <string name="appwidget_replies">%1$s 回复</string>
     <string name="appwidget_forums_name">常逛的吧</string>
     <string name="appwidget_forums_description">关注的吧或最近逛的吧</string>
@@ -1174,9 +1203,11 @@
     <string name="appwidget_pick_forum">点按选择一个吧</string>
     <string name="appwidget_login">登录后显示你的吧</string>
     <string name="appwidget_no_forums">还没有逛过的吧</string>
+    <string name="appwidget_no_followed_forums">还没有关注的吧</string>
+    <string name="appwidget_search_empty">没有找到相关的吧</string>
     <string name="appwidget_setup_shows">内容</string>
     <string name="title_widgets">桌面小部件</string>
-    <string name="button_go_to_settings">去设置</string>
+    <string name="button_go_to_settings">打开设置</string>
     <string name="title_home_screen_permission">需要「桌面快捷方式」权限</string>
     <string name="message_home_screen_permission">在系统的应用权限里打开「桌面快捷方式」，才能把小部件和快捷方式放到桌面。</string>
     <string name="widgets_placed">桌面上的</string>
@@ -1194,7 +1225,7 @@
     <string name="appwidget_setup_search">搜索吧</string>
     <string name="appwidget_mix_name">热议与常逛</string>
     <string name="appwidget_mix_description">热议话题和你常逛的吧</string>
-    <string name="assistant_display_description">看热议、搜帖子、读帖子，在乌龙里打开</string>
+    <string name="assistant_display_description">看热议、搜帖子、读帖子，在 Oolong 里打开</string>
     <string name="shortcut_back">返回</string>
     <string name="shortcut_refresh">刷新</string>
     <string name="shortcut_next_item">下一项</string>
@@ -1204,4 +1235,7 @@
     <string name="shortcut_send_reply">发送回复</string>
     <string name="menu_open_in_new_window">在新窗口打开</string>
     <string name="menu_open_in_new_window_short">新窗口</string>
+    <plurals name="title_clean_up_rules">
+        <item quantity="other">删除 %1$d 条长期未命中的规则？</item>
+    </plurals>
 </resources>

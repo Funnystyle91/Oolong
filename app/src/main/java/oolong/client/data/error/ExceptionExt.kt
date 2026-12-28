@@ -19,9 +19,16 @@ fun Throwable.getErrorCode(): Int {
 fun Throwable.getErrorMessage(context: Context): String =
     message?.takeIf { it.isNotEmpty() } ?: context.getString(R.string.error_unknown)
 
-/** The error's message as the user should read it: a network error says so instead of its technical message. */
-fun Throwable.userMessage(context: Context): String =
-    if (isNetworkError()) context.getString(R.string.error_network) else getErrorMessage(context)
+/**
+ * The error's message as the user should read it: the server's own words where it gave some, and
+ * what happened in the app's words otherwise, never a technical message.
+ */
+fun Throwable.userMessage(context: Context): String = when {
+    isNetworkError() -> context.getString(R.string.error_network)
+    this is TiebaNotLoggedInException -> context.getString(R.string.title_not_logged_in)
+    this is TiebaServerException -> getErrorMessage(context)
+    else -> context.getString(R.string.error_unknown)
+}
 
 /**
  * Whether the request got no answer: no network, the host out of reach, or the connection dropped
@@ -31,6 +38,9 @@ fun Throwable.userMessage(context: Context): String =
 fun Throwable.isNetworkError(): Boolean = generateSequence(this) { it.cause.takeIf { cause -> cause !== it } }
     .firstOrNull { it is IOException }
     ?.let { it is NoConnectivityException || it !is TiebaException } == true
+
+/** Whether the server turned the request away because the account's login ran out, which only logging in again mends. */
+fun Throwable.isSignedOut(): Boolean = this is TiebaServerException && message?.contains("未登录") == true
 
 /**
  * Whether the error is of no kind the app can explain: not a lost connection, not an error the

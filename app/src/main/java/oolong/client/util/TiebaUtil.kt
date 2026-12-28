@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.PersistableBundle
 import oolong.client.R
 import oolong.client.background.sign.AutoSign
+import oolong.client.data.error.userMessage
 import oolong.client.data.identity.legacyThreadRemoteDataSource
 import oolong.client.navigation.Navigator
 import oolong.client.navigation.WebViewKey
@@ -71,8 +72,8 @@ object TiebaUtil {
         navigator: Navigator,
         postId: String,
     ) {
-        val url = AppDialogs.withLoading { runCatching { legacyThreadRemoteDataSource.reportUrl(postId.toLong()) } }
+        val url = AppDialogs.withLoading { runCatching { legacyThreadRemoteDataSource.reportUrl(postId.toLong()) } } ?: return
         url.onSuccess { navigator.navigate(WebViewKey(it, task = true)) }
-            .onFailure { context.toastShort(R.string.toast_load_failed) }
+            .onFailure { context.toastShort(R.string.toast_load_failed, it.userMessage(context)) }
     }
 }

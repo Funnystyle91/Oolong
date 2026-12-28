@@ -3,6 +3,8 @@
     <string name="title_storage">Storage</string>
     <string name="storage_group_cache">Cache</string>
     <string name="storage_clear_cache">Clear all</string>
+    <string name="storage_clearing">Clearing…</string>
+    <string name="toast_cache_cleared">Cache cleared</string>
     <string name="storage_images">Pictures</string>
     <string name="storage_videos">Videos</string>
     <string name="storage_web">Web pages</string>

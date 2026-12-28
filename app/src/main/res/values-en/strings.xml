@@ -34,6 +34,8 @@
     <string name="web_download_title">Download file</string>
     <string name="web_download">Download</string>
     <string name="web_download_started">Download started</string>
+    <string name="web_download_file">%1$s (%2$s)</string>
+    <string name="toast_nothing_to_open">No app can open this</string>
     <string name="web_view_image">View image</string>
     <string name="web_copy_image_link">Copy image link</string>
     <string name="web_error_title">Can’t open this page</string>
@@ -59,6 +61,7 @@
     <string name="title_main">Home</string>
     <string name="title_jump_page">Go to page</string>
     <string name="tip_jump_page">Page %1$d of %2$d</string>
+    <string name="button_jump_page">Go</string>
     <string name="tip_total_pages">%d pages</string>
     <string name="title_default">Oolong</string>
     <string name="title_my_collect">Saved</string>
@@ -72,6 +75,11 @@
     <string name="offline_save_author">Save the OP\'s floors only</string>
     <string name="offline_update">Update offline copy</string>
     <string name="offline_delete">Delete offline copy</string>
+    <string name="offline_cancel">Cancel saving</string>
+    <string name="offline_delete_confirm">Delete offline copy?</string>
+    <string name="offline_delete_note">You can save it again.</string>
+    <string name="offline_delete_gone_note">The thread itself is gone, so this copy can\'t be recovered.</string>
+    <string name="toast_offline_started">Saving</string>
     <string name="offline_unavailable">Not available offline</string>
     <string name="offline_channel">Saving offline</string>
     <string name="offline_state_saving_pages">Saving page %1$d of %2$d</string>
@@ -82,6 +90,7 @@
         <item quantity="one">%1$d floor</item>
         <item quantity="other">%1$d floors</item>
     </plurals>
+    <string name="title_dialog_clip_board_tieba_url">Open link from clipboard?</string>
     <string name="likes_tab_threads">Threads</string>
     <string name="likes_tab_replies">Replies</string>
     <string name="likes_reply_meta">%1$s · %2$s</string>
@@ -118,6 +127,7 @@
     <string name="toast_send_to_desktop_failed">Couldn\'t create shortcut: %1$s</string>
     <string name="title_exit_account">Sign out</string>
     <string name="title_copy_bduss">Copy BDUSS</string>
+    <string name="title_dialog_copy_bduss">Copy BDUSS?</string>
     <string name="title_my_tail">Signature</string>
     <string name="title_new_account">Add account</string>
     <string name="title_switch_account">Switch account</string>
@@ -138,13 +148,18 @@
     <string name="toast_add_success">Added</string>
     <string name="toast_unlike_success">Unfollowed</string>
     <string name="toast_unlike_failed">Couldn\'t unfollow: %1$s</string>
+    <string name="toast_added_to_black_list">This user is now hidden</string>
+    <string name="toast_added_to_white_list">This user is now always shown</string>
+    <string name="toast_add_to_list_failed">Couldn\'t add: %1$s</string>
     <string name="toast_top_forum_failed">Couldn\'t pin: %1$s</string>
+    <string name="toast_unpin_forum_failed">Couldn\'t unpin: %1$s</string>
     <string name="content_top">Pinned</string>
     <string name="title_forum_name">%1$s</string>
     <string name="toast_sign_success">Checked in, +%1$s XP, #%2$s today</string>
     <string name="button_sign_in">Check in</string>
     <string name="toast_like_success">Followed, follower #%s</string>
     <string name="tab_forum_latest">Latest</string>
+    <string name="tab_forum_sort_by_send">Post time</string>
     <string name="tab_forum_good">Featured</string>
     <string name="tab_forum_good_class">%1$s · %2$s</string>
     <string name="tab_forum_hot">Hot</string>
@@ -176,6 +191,7 @@
     <string name="my_info_service_center">Service center</string>
     <string name="toast_success">Saved</string>
     <string name="toast_save_profile_failed">Couldn\'t save: %1$s</string>
+    <string name="toast_profile_saved">Profile saved</string>
     <string name="toast_upload_portrait_failed">Couldn\'t upload avatar: %1$s</string>
     <string name="toast_upload_portrait_success">Avatar updated</string>
     <string name="toast_server_message">%1$s</string>
@@ -201,6 +217,7 @@
     <string name="video_play_failed">Can\'t play</string>
     <string name="video_offline">No connection</string>
     <string name="video_sign_in">Sign in to play</string>
+    <string name="video_play">Play video</string>
     <string name="video_speed">Playback speed</string>
     <string name="btn_pause">Pause</string>
     <string name="video_pip">Picture in picture</string>
@@ -238,14 +255,15 @@
     <string name="title_dialog_unfollow_forum">Unfollow %s?</string>
     <string name="menu_save_audio">Save audio</string>
     <string name="title_hot_message_list">Trending topics</string>
-    <string name="toast_photo_saved">Saved to %1$s</string>
+    <string name="toast_photo_saved">Saved to your gallery</string>
     <plurals name="toast_saving_pictures">
         <item quantity="one">Saving %1$d image</item>
         <item quantity="other">Saving %1$d images</item>
     </plurals>
     <string name="toast_some_pictures_saved">Saved %1$d, couldn\'t save %2$d</string>
     <string name="title_settings_default_sort_type">Default sort</string>
-    <string name="toast_load_failed">Couldn\'t load</string>
+    <string name="toast_load_failed">Couldn\'t load: %1$s</string>
+    <string name="toast_refresh_failed">Couldn\'t refresh: %1$s</string>
     <string name="button_undo">Undo</string>
     <string name="title_image_load_type_smart_origin">Save mobile data</string>
     <string name="title_image_load_type_smart_load">No images on mobile data</string>
@@ -272,11 +290,12 @@
         <item quantity="one">%s new</item>
         <item quantity="other">%s new</item>
     </plurals>
-    <string name="title_dialog_clip_board_tieba_url">Open link from clipboard?</string>
+    <string name="toast_clipboard_link">Tieba link in clipboard</string>
+    <string name="toast_clipboard_link_to">Link in clipboard: %1$s</string>
     <string name="subtitle_quick_preview_thread">%1$s · Replies: %2$s</string>
     <string name="subtitle_link">Web link</string>
     <string name="toast_preparing_share_pic">Downloading image…</string>
-    <string name="toast_save_pic_failed">Couldn\'t save the picture</string>
+    <string name="toast_save_pic_failed">Couldn\'t save image</string>
     <string name="toast_share_pic_failed">Couldn\'t share the picture</string>
     <string name="toast_share_unavailable">Couldn\'t share</string>
     <string name="toast_all_posts">All posts</string>
@@ -322,6 +341,7 @@
     <string name="history_search_threads">Search titles, authors or forums</string>
     <string name="history_search_forums">Search forums</string>
     <string name="history_search_nothing">No matching history</string>
+    <string name="history_empty">No browsing history</string>
     <string name="history_select">Select</string>
     <string name="history_select_all">Select all</string>
     <string name="history_select_none">Select none</string>
@@ -479,7 +499,8 @@
     <string name="link_opening_browser">Default browser</string>
     <string name="settings_group_sign_mode">Check-in method</string>
     <string name="settings_group_accounts">Accounts</string>
-    <string name="message_exit_account">Sign out of %1$s? You\'ll need to sign in again.</string>
+    <string name="message_exit_account">You\'ll need to sign in again.</string>
+    <string name="title_dialog_exit_account">Sign out of %1$s?</string>
     <string name="title_tieba_links">Open Tieba links in Oolong</string>
     <string name="value_tieba_links_app">On</string>
     <string name="value_tieba_links_browser">Off</string>
@@ -508,7 +529,7 @@
     <string name="desc_like">Like</string>
     <string name="title_concern">Following</string>
     <string name="title_personalized">For you</string>
-    <string name="desc_download_pic">Download image</string>
+    <string name="desc_download_pic">Save image</string>
     <string name="topic_tag_hot">Hot</string>
     <string name="topic_tag_new">New</string>
     <string name="title_hot">Trending</string>
@@ -537,7 +558,8 @@
     <string name="desc_expand_recent_forums">Show all recent forums</string>
     <string name="desc_collapse_recent_forums">Show fewer recent forums</string>
     <string name="title_topic">Topic</string>
-    <string name="toast_follow_forum_failed">Couldn\'t follow %1$s</string>
+    <string name="toast_follow_forum_failed">Couldn\'t follow: %1$s</string>
+    <string name="toast_followed_forum">Now following %1$s</string>
     <string name="hot_num">Heat %s</string>
     <string name="settings_app_icon">App icon</string>
     <string name="text_stat_threads">Threads</string>
@@ -569,18 +591,21 @@
     <string name="message_dialog_oksign_battery_optimization">Android 12 and later restrict starting services in the background. Turn off battery optimization for this app so that “Check in to all” can start on time.</string>
     <string name="button_go_to_ignore_battery_optimization">Open settings</string>
     <string name="button_dont_remind_again">Don\'t show again</string>
+    <string name="toast_auto_sign_missed">Auto check-in didn\'t run on time. Checking in now.</string>
     <string name="link">Link</string>
     <string name="user">User</string>
     <string name="title_empty">Nothing here</string>
     <string name="home_empty_login">Sign in to see the forums you follow.\nOr look around Explore first.</string>
     <string name="button_login">Sign in</string>
+    <string name="button_log_in_again">Sign in again</string>
+    <string name="toast_login_expired">Your sign-in has expired</string>
     <string name="button_go_to_explore">Look around</string>
     <string name="title_empty_login">Not signed in</string>
     <string name="title_no_internet_connectivity">Can\'t connect</string>
     <string name="title_api_error">Couldn\'t load</string>
     <string name="title_unknown_error">An unusual error occurred…</string>
     <string name="message_no_internet_connectivity">Check your connection and try again.</string>
-    <string name="message_unknown_error">This error is unusual. Try again later.</string>
+    <string name="message_unknown_error">Try again later</string>
     <string name="btn_reload">Reload</string>
     <string name="title_not_logged_in">Not signed in</string>
     <string name="message_not_logged_in">Sign in to view this</string>
@@ -751,7 +776,7 @@
     <string name="rule_hint_keyword">Words that appear together, separated by spaces</string>
     <string name="rule_hint_regex">Regular expression</string>
     <string name="rule_hint_user">Username or nickname</string>
-    <string name="rule_hint_forum">Forum name, without “吧”</string>
+    <string name="rule_hint_forum">Forum name</string>
     <string name="rule_regex_invalid">Invalid regular expression</string>
     <string name="rule_add_condition">Add condition</string>
     <string name="rule_condition_remove">Remove condition</string>
@@ -764,6 +789,7 @@
     <string name="settings_block_low_level">Hide low-level users</string>
     <string name="settings_block_low_level_below">Below</string>
     <string name="settings_block_spoiler">Avoid spoilers</string>
+    <string name="toast_spoiler_blocked">Hiding “%1$s” for %2$d days</string>
     <string name="settings_block_spoiler_summary">Hide a word for 7 days, then show it again</string>
     <string name="settings_block_spoiler_hint">Name of a work or plot</string>
     <string name="button_block_7_days">Hide for 7 days</string>
@@ -788,10 +814,6 @@
     <plurals name="rules_count">
         <item quantity="one">%1$d rule</item>
         <item quantity="other">%1$d rules</item>
-    </plurals>
-    <plurals name="title_clean_up_rules">
-        <item quantity="one">Delete %1$d rule that hasn\'t matched in a long time?</item>
-        <item quantity="other">Delete %1$d rules that haven\'t matched in a long time?</item>
     </plurals>
     <string name="title_delete_rule">Delete this rule?</string>
     <string name="settings_block_export">Export rules</string>
@@ -845,7 +867,7 @@
     <string name="drafts_reply_to_thread">Reply to thread</string>
     <string name="new_thread_content_hint">Content</string>
     <string name="new_thread_tab">Section</string>
-    <string name="new_thread_notice_risk">Posting from this app may get the account restricted</string>
+    <string name="new_thread_notice_risk">Posting from this app may get your account restricted</string>
     <string name="new_thread_refused">This forum isn\'t taking new threads</string>
     <string name="new_thread_unknown">Couldn\'t confirm it was posted. Check the forum\'s latest threads before posting again</string>
     <string name="new_thread_retry">Post again</string>
@@ -866,6 +888,7 @@
     <string name="reply_verify">Verify</string>
     <string name="title_captcha">Verification</string>
     <string name="reply_error_verification">Complete verification to send. Your text has been kept.</string>
+    <string name="reply_error_verification_external">Verify in the official app before sending. Your text has been kept.</string>
     <string name="reply_error_upload">Couldn\'t upload image: %1$s</string>
     <string name="reply_error_send">Couldn\'t send: %1$s</string>
     <string name="reply_hint_thread">Reply to OP</string>
@@ -907,6 +930,8 @@
     <string name="btn_copy_all">Copy all</string>
     <string name="title_pick_text">Select text</string>
     <string name="settings_clipboard_links">Detect links in clipboard</string>
+    <string name="title_reset_site_permissions">Reset site permissions</string>
+    <string name="toast_site_permissions_reset">Site permissions reset</string>
     <string name="button_select_all">Select all</string>
     <string name="button_deselect_all">Deselect all</string>
     <string name="title_copy">Copy</string>
@@ -1004,6 +1029,8 @@
     <string name="desc_input_color">Enter color manually</string>
     <string name="release_to_load_latest_posts">Release to load newest replies</string>
     <string name="pull_to_load_latest_posts">Pull up to load newest replies</string>
+    <string name="thread_no_replies">No replies yet</string>
+    <string name="thread_no_author_replies">No replies from the OP</string>
     <string name="settings_home_page_show_history_forum">Show recently viewed forums</string>
     <string name="title_chrome_style">Style</string>
     <string name="chrome_style_floating">Floating</string>
@@ -1114,6 +1141,7 @@
     </plurals>
     <string name="reader_pictures">Pictures</string>
     <string name="reader_up_to_date">You\'re up to date</string>
+    <string name="reader_empty">Nothing to read here</string>
     <string name="title_crash_logs">Crash logs</string>
     <string name="settings_group_troubleshooting">Diagnostics</string>
     <string name="crash_logs_empty">No crashes recorded</string>
@@ -1195,17 +1223,19 @@
     <string name="appwidget_ranking_note">Most read · last day</string>
     <string name="appwidget_forum_name">Forum</string>
     <string name="appwidget_forum_description">One forum\'s latest, hot or featured threads</string>
-    <string name="appwidget_sign">Sign in</string>
-    <string name="appwidget_signing">Signing in</string>
-    <string name="appwidget_level">Lv.%1$d</string>
+    <string name="appwidget_sign">Check in</string>
+    <string name="appwidget_signing">Checking in</string>
+    <string name="appwidget_level">Lv %1$d</string>
     <string name="appwidget_replies">%1$s replies</string>
     <string name="appwidget_forums_name">Your forums</string>
     <string name="appwidget_forums_description">The forums you follow or visited lately</string>
     <string name="appwidget_forum_title">%1$s</string>
     <string name="appwidget_load_failed">Couldn\'t load. Tap to retry</string>
     <string name="appwidget_pick_forum">Tap to choose a forum</string>
-    <string name="appwidget_login">Log in to see your forums</string>
+    <string name="appwidget_login">Sign in to see your forums</string>
     <string name="appwidget_no_forums">No forums visited yet</string>
+    <string name="appwidget_no_followed_forums">No followed forums yet</string>
+    <string name="appwidget_search_empty">No matching forums</string>
     <string name="appwidget_setup_shows">Shows</string>
     <string name="title_widgets">Home screen widgets</string>
     <string name="button_go_to_settings">Open settings</string>
@@ -1236,4 +1266,8 @@
     <string name="shortcut_send_reply">Send reply</string>
     <string name="menu_open_in_new_window">Open in new window</string>
     <string name="menu_open_in_new_window_short">New window</string>
+    <plurals name="title_clean_up_rules">
+        <item quantity="one">Delete %1$d rule that hasn\'t matched in a long time?</item>
+        <item quantity="other">Delete %1$d rules that haven\'t matched in a long time?</item>
+    </plurals>
 </resources>

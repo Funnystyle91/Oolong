@@ -3,6 +3,8 @@
     <string name="title_storage">存储空间</string>
     <string name="storage_group_cache">缓存</string>
     <string name="storage_clear_cache">全部清除</string>
+    <string name="storage_clearing">正在清除…</string>
+    <string name="toast_cache_cleared">已清除缓存</string>
     <string name="storage_images">图片</string>
     <string name="storage_videos">视频</string>
     <string name="storage_web">网页</string>

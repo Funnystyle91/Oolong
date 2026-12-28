@@ -7,6 +7,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import oolong.client.data.error.userMessage
 import oolong.client.diagnostics.ErrorRecords
 import oolong.client.ui.designsystem.AppToast
@@ -16,6 +17,15 @@ import javax.inject.Singleton
 /** Shows short messages to the user, from code that has no context, such as a ViewModel. */
 interface MessageController {
     fun show(@StringRes message: Int, vararg args: Any)
+
+    /**
+     * Shows [message] with an [action] button for a while, such as undoing what it tells of, and
+     * returns whether the button was taken.
+     */
+    suspend fun ask(@StringRes message: Int, @StringRes action: Int, vararg args: Any): Boolean {
+        show(message, *args)
+        return false
+    }
 
     /** Shows [message] with the error's own message as its argument. */
     fun showError(@StringRes message: Int, error: Throwable) = show(message, error.message.orEmpty())
@@ -32,6 +42,10 @@ class ToastMessageController @Inject constructor(
             // Over the app when it is in front; the system's toast only when it is not
             if (!AppToast.post(text)) Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
         }
+    }
+
+    override suspend fun ask(message: Int, action: Int, vararg args: Any): Boolean = withContext(Dispatchers.Main.immediate) {
+        AppToast.ask(context.getString(message, *args), context.getString(action))
     }
 
     override fun showError(message: Int, error: Throwable) {

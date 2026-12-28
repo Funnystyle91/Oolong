@@ -10,6 +10,7 @@
     <string name="update_downloading">Downloading %1$d%%</string>
     <string name="update_install">Install</string>
     <string name="update_skip">Skip this version</string>
+    <string name="update_unskip">Remind me about this version</string>
     <string name="update_download_failed">Couldn\'t download. Check your connection and try again</string>
     <string name="update_verify_failed">The package failed verification and was deleted</string>
     <string name="update_install_failed">Couldn\'t install the update</string>

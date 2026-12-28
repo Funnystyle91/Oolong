@@ -1,7 +1,9 @@
 package oolong.client.ui.designsystem.states
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.requiredWidthIn
@@ -81,11 +83,18 @@ val DefaultEmptyScreen: @Composable StateScreenScope.() -> Unit = {
 }
 
 val DefaultErrorScreen: @Composable StateScreenScope.() -> Unit = {
-    Text(
-        text = stringResource(id = R.string.error_tip),
-        style = MaterialTheme.typography.body1,
-        color = ExtendedTheme.colors.textSecondary
-    )
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = stringResource(id = R.string.error_tip),
+            style = MaterialTheme.typography.body1,
+            color = ExtendedTheme.colors.textSecondary
+        )
+        if (canReload) {
+            Button(onClick = { reload() }) {
+                Text(text = stringResource(id = R.string.btn_reload))
+            }
+        }
+    }
 }
 
 @Composable

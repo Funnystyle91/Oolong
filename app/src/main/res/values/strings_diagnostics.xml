@@ -34,5 +34,5 @@
     <string name="diagnostics_export_responses">导出最近加载的列表</string>
     <string name="diagnostics_responses_exported">已导出</string>
     <string name="diagnostics_responses_none">还没有加载过列表</string>
-    <string name="diagnostics_responses_export_failed">无法导出 %1$s</string>
+    <string name="diagnostics_responses_export_failed">无法导出：%1$s</string>
 </resources>

@@ -59,7 +59,8 @@
     <string name="editor_pick_auto">自动</string>
     <string name="editor_pick_spotting">正在查找</string>
     <string name="editor_pick_spotted">找到 %1$d 处</string>
-    <string name="editor_pick_spotted_none">没有找到</string>
+    <string name="editor_pick_spotted_none">没有找到隐私信息</string>
+    <string name="editor_pick_error">无法识别这张图片</string>
     <string name="editor_pick_cancel">取消</string>
     <string name="editor_pick_hide_all">打码</string>
     <string name="editor_unmask">擦除</string>

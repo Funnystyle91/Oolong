@@ -42,7 +42,7 @@ import oolong.core.designsystem.theme.Motion
  * page rather than as the system's toast, which looks and moves like no part of the app.
  */
 object AppToast {
-    private class Message(val text: String, val action: String? = null, val answer: CompletableDeferred<Boolean>? = null)
+    private class Message(val text: String, val action: String? = null, val answer: CompletableDeferred<Boolean>? = null, val long: Boolean = false)
 
     /**
      * The message to show. A new one replaces the one showing rather than waiting behind it: a
@@ -72,12 +72,13 @@ object AppToast {
     /**
      * Shows [text] with an [action] button for a while, and returns whether the button was
      * tapped; false at once when the app is not in front. The message goes with whoever asks, as
-     * when the page it is about is left.
+     * when the page it is about is left. [long] keeps it up for longer, for one that comes unasked
+     * and is not offered again.
      */
-    suspend fun ask(text: String, action: String): Boolean {
+    suspend fun ask(text: String, action: String, long: Boolean = false): Boolean {
         if (hosts == 0) return false
         val answer = CompletableDeferred<Boolean>()
-        val message = Message(text, action, answer)
+        val message = Message(text, action, answer, long)
         replaceWith(message)
         return try {
             answer.await()
@@ -165,7 +166,11 @@ object AppToast {
 
     /** Long enough to read: two seconds, a little more for a long message, and more to take its button. */
     private fun shownMillis(message: Message): Long =
-        (if (message.action != null) 4000L else 2000L) + (message.text.length - 15).coerceAtLeast(0) * 40L
+        when {
+            message.long -> 8000L
+            message.action != null -> 4000L
+            else -> 2000L
+        } + (message.text.length - 15).coerceAtLeast(0) * 40L
 
     private val FloorGap = 12.dp
 }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.material.ContentAlpha
 import androidx.compose.material.Icon
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.ProvideTextStyle
@@ -44,10 +45,11 @@ import oolong.client.ui.designsystem.theme.ExtendedTheme
 fun ActionItem(
     icon: ImageVector,
     contentDescription: String,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
-    ProvideContentColor(color = ExtendedTheme.colors.topBarContent) {
-        IconButton(onClick = onClick) {
+    ProvideContentColor(color = ExtendedTheme.colors.topBarContent.copy(alpha = if (enabled) 1f else ContentAlpha.disabled)) {
+        IconButton(onClick = onClick, enabled = enabled) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription

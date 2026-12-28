@@ -78,8 +78,11 @@ fun GlassToast(
         shownAction = action
     }
     val detailed = shownDetail != null
-    val shape = if (detailed) DetailedToastShape else ToastShape
-    val inset by animateDpAsState(if (detailed) Spacing.sm else 0.dp, Motion.settle(), label = "toastInset")
+    // A message too long for one line takes a second, and with it the card's corners
+    var wrapped by remember { mutableStateOf(false) }
+    val card = detailed || wrapped
+    val shape = if (card) DetailedToastShape else ToastShape
+    val inset by animateDpAsState(if (card) Spacing.sm else 0.dp, Motion.settle(), label = "toastInset")
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -104,8 +107,9 @@ fun GlassToast(
                     style = TextStyles.label,
                     fontWeight = if (detailed) FontWeight.Bold else null,
                     color = colors.text,
-                    maxLines = 1,
+                    maxLines = MaxTextLines,
                     overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { layout -> wrapped = layout.lineCount > 1 },
                 )
             }
             Reveal(shownDetail) { detail ->
@@ -138,6 +142,7 @@ private val ToastShape = SmoothCornerShape.Capsule
 
 /** With a detail the toast is a few lines tall: rounded as the menus are, rather than a capsule. */
 private val DetailedToastShape = SmoothCornerShape(Radius.lg)
+private const val MaxTextLines = 3
 private val ToastBlur = 8.dp
 private val ToastRise = 12.dp
 private const val ToastScale = 0.9f

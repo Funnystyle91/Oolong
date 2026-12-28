@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
@@ -26,14 +27,17 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import oolong.client.R
 import oolong.client.arch.LoadStatus
 import oolong.client.data.error.isNetworkError
+import oolong.client.data.error.userMessage
 import oolong.client.ui.designsystem.ContentSwap
 import oolong.client.ui.designsystem.EndActionDistance
 import oolong.client.ui.designsystem.LocalEndPull
@@ -82,7 +86,7 @@ private fun FooterRow(append: LoadStatus, onRetry: () -> Unit, pullToLoadLatest:
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .heightIn(min = 56.dp)
             .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
@@ -96,17 +100,21 @@ private fun FooterRow(append: LoadStatus, onRetry: () -> Unit, pullToLoadLatest:
         // The failure is kept for the message to fade out with, once a retry has begun
         var failure by remember { mutableStateOf<Throwable?>(null) }
         if (append is LoadStatus.Error) failure = append.error
+        RetryOnReconnect(enabled = append is LoadStatus.Error && append.error.isNetworkError(), onRetry = onRetry)
         ContentSwap(targetState = face, contentAlignment = Alignment.Center) { shown ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 when {
                     shown == FooterFace.Loading -> WavyLoader()
 
                     shown == FooterFace.Error && failure != null -> {
-                        val message = if (failure!!.isNetworkError()) R.string.title_no_internet_connectivity else R.string.title_api_error
                         Text(
-                            text = stringResource(id = message),
+                            // The server says why itself, as on a page that couldn't load
+                            text = failure!!.userMessage(LocalContext.current),
                             color = ExtendedTheme.colors.textSecondary,
                             style = MaterialTheme.typography.body2,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         TextButton(onClick = onRetry) { Text(text = stringResource(id = R.string.button_retry)) }

@@ -26,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Divider
 import androidx.compose.material.Icon
+import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -143,10 +144,12 @@ class ContextMenuItem(
     val compact: Boolean = false,
     /** What the head row calls it where [label] is too long for a small button; [label] otherwise. */
     val shortLabel: String? = null,
+    /** Whether it deletes something or gives it up, which it is drawn in red for. */
+    val destructive: Boolean = false,
     val onClick: () -> Unit = {},
 ) {
     fun copy(startsGroup: Boolean = this.startsGroup, compact: Boolean = this.compact) =
-        ContextMenuItem(icon, label, startsGroup, detail, leading, selected, children, removesAnchor, compact, shortLabel, onClick)
+        ContextMenuItem(icon, label, startsGroup, detail, leading, selected, children, removesAnchor, compact, shortLabel, destructive, onClick)
 }
 
 /**
@@ -996,14 +999,15 @@ private fun MenuRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        val content = if (item.destructive) MaterialTheme.colors.error else colors.text
         when {
             item.leading != null -> item.leading.invoke()
-            item.icon != null -> Icon(item.icon, contentDescription = null, tint = colors.text, modifier = Modifier.size(20.dp))
+            item.icon != null -> Icon(item.icon, contentDescription = null, tint = content, modifier = Modifier.size(20.dp))
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = item.label,
-                color = colors.text,
+                color = content,
                 fontSize = 15.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
