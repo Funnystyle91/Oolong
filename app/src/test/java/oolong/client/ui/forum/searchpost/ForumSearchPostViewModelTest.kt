@@ -14,9 +14,11 @@ import oolong.client.data.block.BlockRuleSource
 import oolong.client.data.block.BlockRules
 import oolong.client.data.search.SearchRepository
 import oolong.client.model.ForumSearchOrder
+import oolong.client.model.SearchedPost
 import oolong.client.navigation.ForumSearchPostKey
 import oolong.client.testing.MainDispatcherRule
 import org.junit.Rule
+import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -53,5 +55,21 @@ class ForumSearchPostViewModelTest {
         coVerify { repository.threadsInForum("k", "测试", 52, ForumSearchOrder.Newest, false, 1) }
         coVerify { repository.threadsInForum("k", "测试", 52, ForumSearchOrder.Newest, true, 1) }
         coVerify(exactly = 0) { repository.threadsInForum("", any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `an order that can't be loaded goes back to what was found`() = runTest {
+        val found = mockk<SearchedPost>(relaxed = true)
+        coEvery { repository.threadsInForum("k", any(), any(), ForumSearchOrder.Newest, false, 1) } returns Page(listOf(found))
+        coEvery { repository.threadsInForum("k", any(), any(), ForumSearchOrder.Relevant, false, 1) } throws IOException()
+        val viewModel = createViewModel()
+        viewModel.search("k")
+        runCurrent()
+
+        viewModel.setOrder(ForumSearchOrder.Relevant)
+        runCurrent()
+
+        assertEquals(ForumSearchOrder.Newest, viewModel.state.value.order)
+        assertEquals(1, viewModel.state.value.list.items.size)
     }
 }

@@ -1,5 +1,6 @@
 package oolong.client.ui.search
 
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -19,6 +20,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.launchIn
@@ -35,6 +38,7 @@ import oolong.client.arch.Pager
 import oolong.client.arch.PagerState
 import oolong.client.arch.holding
 import oolong.client.arch.pager
+import oolong.client.arch.tellFailedRefresh
 import oolong.client.data.block.BlockPlace
 import oolong.client.data.block.BlockRuleSource
 import oolong.client.data.block.BlockVerdict
@@ -96,6 +100,11 @@ class SearchViewModel @Inject constructor(
     private var threadsBefore = PagerState<SearchedPost>()
     private val loadJobs = mutableMapOf<SearchTab, Job>()
 
+    /** The threads still shown, and their order, while [job] waits for those in an order just picked. */
+    private class Switching(val pager: Pager<Int, SearchedPost>, val order: SearchOrder, val job: Job)
+
+    private var switching: Switching? = null
+
     private data class Local(
         val keyword: String = "",
         val order: SearchOrder = SearchOrder.Newest,
@@ -129,6 +138,7 @@ class SearchViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.Eagerly, SearchState())
 
     init {
+        threadPager.filterNotNull().flatMapLatest { it.state }.tellFailedRefresh(viewModelScope, messages)
         input.debounce(SUGGESTION_DELAY_MILLIS)
             .mapLatest { text ->
                 if (text.isBlank()) emptyList() else runCatching { repository.suggestions(text) }.getOrDefault(emptyList())
@@ -145,6 +155,14 @@ class SearchViewModel @Inject constructor(
     /** Searches for [keyword], or with a blank one goes back to the history. */
     fun search(keyword: String) {
         val trimmed = keyword.trim()
+        // What was typed is asked for now; suggestions for it, also those on their way, are late
+        input.value = ""
+        suggestions.value = emptyList()
+        if (trimmed.isNotEmpty() && trimmed == local.value.keyword) {
+            // Searched for once more, it is found anew
+            local.value.opened.forEach(::refresh)
+            return
+        }
         loadJobs.values.forEach { it.cancel() }
         loadJobs.clear()
         threadsBefore = PagerState()
@@ -175,18 +193,39 @@ class SearchViewModel @Inject constructor(
 
     fun setOrder(order: SearchOrder) {
         if (order == local.value.order) return
+        val shown = switching?.takeIf { it.job.isActive }?.also { it.job.cancel() }
+        val pager = shown?.pager ?: threadPager.value
+        val before = shown?.order ?: local.value.order
         threadsBefore = state.value.threads
         local.update { it.copy(order = order) }
-        if (SearchTab.Threads in local.value.opened) load(SearchTab.Threads)
+        if (pager == null) return
+        load(SearchTab.Threads)
+        val next = threadPager.value ?: return
+        // Those found stay till they come in the other order; if they don't, it goes back to theirs
+        val job = viewModelScope.launch {
+            val error = (next.state.first { it.refresh != LoadStatus.Loading }.refresh as? LoadStatus.Error)?.error ?: return@launch
+            if (threadPager.value !== next || pager.state.value.items.isEmpty()) return@launch
+            threadPager.value = pager
+            local.update { it.copy(order = before) }
+            messages.showError(R.string.toast_refresh_failed, error)
+        }
+        switching = Switching(pager, before, job)
     }
 
     fun forget(item: SearchHistoryItem) = actions.launch("forget-${item.id}") {
-        runCatching { repository.forget(item) }.onFailure { messages.showError(R.string.toast_delete_failure, it) }
+        runCatching { repository.forget(item) }
+            .onSuccess { offerBack(R.string.toast_delete_success, it) }
+            .onFailure { messages.showError(R.string.toast_delete_failure, it) }
+    }
+
+    /** Says with [message] that keywords were deleted, with the way to put them back. */
+    private fun offerBack(@StringRes message: Int, restore: SearchRepository.Restore) {
+        viewModelScope.launch { if (messages.ask(message, R.string.button_undo)) restore() }
     }
 
     fun clearHistory() = actions.launch("clear") {
         runCatching { repository.clearHistory() }
-            .onSuccess { messages.show(R.string.toast_clear_success) }
+            .onSuccess { offerBack(R.string.toast_clear_success, it) }
             .onFailure { messages.showError(R.string.toast_clear_failure, it) }
     }
 
