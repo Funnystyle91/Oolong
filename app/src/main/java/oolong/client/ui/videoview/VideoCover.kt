@@ -135,22 +135,7 @@ fun VideoCover(
             modifier = Modifier.fillMaxSize(),
             shape = shape,
         )
-        Box(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.35f))
-                .border(0.5.dp, Color.White.copy(alpha = 0.35f), CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Symbols.PlayArrowFill,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(28.dp),
-            )
-        }
+        VideoPlaySign(Modifier.align(Alignment.Center))
         if (video.duration > 0) {
             Text(
                 text = formatDuration(video.duration * 1000L),
@@ -196,6 +181,26 @@ fun VideoCover(
                     },
             )
         }
+    }
+}
+
+/** The play button over a video's cover. */
+@Composable
+internal fun VideoPlaySign(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.35f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Symbols.PlayArrowFill,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(28.dp),
+        )
     }
 }
 

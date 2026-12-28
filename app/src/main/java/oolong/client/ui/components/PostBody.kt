@@ -16,6 +16,7 @@ import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -52,6 +53,7 @@ import oolong.client.ui.designsystem.adaptive.WindowWidthSizeClass
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.trimToCharacters
 import oolong.client.ui.videoview.VideoCover
+import oolong.client.ui.videoview.VideoPlaySign
 import oolong.client.ui.videoview.ViewerVideo
 import oolong.client.util.StringUtil
 import oolong.client.util.bidiIsolated
@@ -149,7 +151,7 @@ fun PostImage(
 
 @Composable
 private fun PostVideo(video: PostContent.Video) {
-    if (video.coverUrl.isBlank()) return
+    if (video.url.isBlank() && video.webUrl.isBlank()) return
     val context = LocalContext.current
     val navigator = LocalNavigator.current
     val shape = SmoothCornerShape(Settings.of(context)[SettingKeys.Radius].dp)
@@ -166,7 +168,7 @@ private fun PostVideo(video: PostContent.Video) {
         Box(
             Modifier
                 .fillMaxWidth(mediaWidthFraction())
-                .aspectRatio(video.width * 1f / video.height)
+                .aspectRatio(if (video.width > 0 && video.height > 0) video.width * 1f / video.height else 16f / 9)
                 .clickable(interactionSource = interactions, indication = null) { navigator.navigate(WebViewKey(video.webUrl)) }
         ) {
             ContentImage(
@@ -181,6 +183,7 @@ private fun PostVideo(video: PostContent.Video) {
                     .matchParentSize()
                     .indication(interactions, PressFeedback.overlay(shape))
             )
+            VideoPlaySign(Modifier.align(Alignment.Center))
         }
     }
 }

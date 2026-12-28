@@ -25,6 +25,20 @@ data class ReaderDocument(
     /** The index of the last update starting at or before block [index], or -1. */
     fun updateAt(index: Int): Int = updates.indexOfLast { it.block <= index }
 
+    /**
+     * How far through the text block [index] is, in percent short of a hundred, of a thread whose
+     * author last posted at [lastFloor]: by its floor, and by where it is among that floor's blocks.
+     */
+    fun progressAt(index: Int, lastFloor: Int): Int {
+        val floor = blocks.getOrNull(index)?.floor ?: return 0
+        var first = index
+        while (first > 0 && blocks[first - 1].floor == floor) first--
+        var end = index + 1
+        while (end < blocks.size && blocks[end].floor == floor) end++
+        val read = floor - 1 + (index - first).toFloat() / (end - first)
+        return (read * 100 / lastFloor.coerceAtLeast(1)).toInt().coerceIn(0, 99)
+    }
+
     companion object {
         val Empty = ReaderDocument(emptyList(), emptyList(), emptyList(), emptySet())
     }

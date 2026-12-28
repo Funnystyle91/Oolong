@@ -86,6 +86,7 @@ import oolong.client.media.image.downloadImage
 import oolong.client.ui.designsystem.MediaGlassPill
 import oolong.client.ui.designsystem.Refocus
 import oolong.client.util.TiebaUtil
+import oolong.client.util.toastShort
 import oolong.core.designsystem.theme.LocalReduceMotion
 import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.PressFeedback
@@ -152,9 +153,10 @@ internal class PhotoTextState(
 
     /**
      * Picks text out of the picture at [url], [pressed] where on it a long press was, as a share
-     * of its width and height, or null for all of it; false when it cannot be read yet.
+     * of its width and height, or null for all of it; false when it cannot be read yet. [onMissed]
+     * says there is no text there; a picture that couldn't be read at all is told apart from that.
      */
-    fun start(url: String, pressed: Offset?, onMissed: () -> Unit = {}): Boolean {
+    fun start(url: String, pressed: Offset?, onMissed: () -> Unit = { context.toastShort(R.string.photo_no_text) }): Boolean {
         if (files.state(Ability.Text).value != AutoMaskDownload.Ready) return false
         if (this.url == url) {
             // Still being read, the line is picked once it is
@@ -166,10 +168,10 @@ internal class PhotoTextState(
         reading = true
         job = scope.launch {
             try {
-                val bitmap = withContext(Dispatchers.IO) { context.downloadImage(url)?.let(::decode) } ?: return@launch stopAfterMiss(onMissed)
+                val bitmap = withContext(Dispatchers.IO) { context.downloadImage(url)?.let(::decode) } ?: return@launch stopAfterMiss(::sayFailed)
                 picture = bitmap
-                val finder = files.finder() ?: return@launch stopAfterMiss(onMissed)
-                val reader = files.reader() ?: return@launch stopAfterMiss(onMissed)
+                val finder = files.finder() ?: return@launch stopAfterMiss(::sayFailed)
+                val reader = files.reader() ?: return@launch stopAfterMiss(::sayFailed)
                 val lines = withContext(Dispatchers.Default) { finder.find(bitmap) }
                 if (lines.isEmpty()) return@launch stopAfterMiss(onMissed)
                 origin = pressed?.let { Offset(it.x * bitmap.width, it.y * bitmap.height) } ?: Offset(bitmap.width / 2f, 0f)
@@ -195,7 +197,7 @@ internal class PhotoTextState(
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.w("PhotoText", "could not read the picture", e)
-                stop()
+                stopAfterMiss(::sayFailed)
             } finally {
                 reading = false
             }
@@ -218,9 +220,7 @@ internal class PhotoTextState(
         start(url, null)
     }
 
-    fun cancelWaiting() {
-        waiting = null
-    }
+    private fun sayFailed() = context.toastShort(R.string.photo_extract_failed)
 
     private fun stopAfterMiss(onMissed: () -> Unit) {
         stop()
@@ -543,13 +543,18 @@ internal fun PhotoTextBar(state: PhotoTextState, modifier: Modifier = Modifier) 
                     when (now) {
                         BarPhase.Missing -> {
                             Label(stringResource(R.string.photo_extract_download, ((((download as? AutoMaskDownload.Missing)?.bytes ?: 0L) + 999_999) / 1_000_000).toInt()))
+                            Action(stringResource(R.string.button_cancel), state::stop)
                             Action(stringResource(R.string.photo_download), state::fetch)
                         }
                         BarPhase.Failed -> {
                             Label(stringResource(R.string.photo_download_failed))
+                            Action(stringResource(R.string.button_cancel), state::stop)
                             Action(stringResource(R.string.photo_retry), state::fetch)
                         }
-                        BarPhase.Downloading -> Label(stringResource(R.string.photo_downloading, (((download as? AutoMaskDownload.Running)?.progress ?: 0f) * 100).toInt()))
+                        BarPhase.Downloading -> {
+                            Label(stringResource(R.string.photo_downloading, (((download as? AutoMaskDownload.Running)?.progress ?: 0f) * 100).toInt()))
+                            Action(stringResource(R.string.button_cancel), state::stop)
+                        }
                         BarPhase.Reading -> Label(stringResource(R.string.photo_reading))
                         BarPhase.Picking -> Action(stringResource(R.string.photo_select_all), state::selectAll)
                     }

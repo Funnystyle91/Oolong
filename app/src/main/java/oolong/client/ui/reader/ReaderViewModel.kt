@@ -111,7 +111,8 @@ class ReaderViewModel @AssistedInject constructor(
         val floor = seekFloor.value ?: return
         val blocks = state.document.blocks
         when {
-            state.loading is LoadStatus.Error -> seekFloor.value = null
+            // Goes on from here once asked to try again
+            state.loading is LoadStatus.Error -> Unit
             blocks.any { it.floor > floor } || (!state.hasMore && state.loading == LoadStatus.Idle && blocks.isNotEmpty()) -> {
                 var index = blocks.indexOfLast { it.floor <= floor }
                 while (index > 0 && blocks[index - 1].floor == blocks[index].floor) index--

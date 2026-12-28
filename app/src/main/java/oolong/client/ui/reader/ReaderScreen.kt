@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -102,6 +103,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import oolong.client.R
 import oolong.client.arch.LoadStatus
+import oolong.client.data.error.userMessage
 import oolong.client.data.offline.OfflineThreadInfo
 import oolong.client.model.PhotoViewData
 import oolong.client.model.PostContent
@@ -226,7 +228,7 @@ fun ReaderScreen(
     onBack: () -> Unit,
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
-    onOpenSubPosts: (postId: Long) -> Unit,
+    onOpenSubPosts: ((postId: Long) -> Unit)?,
     onReadUpTo: (postId: Long) -> Unit,
     photoViewData: (postId: Long, PostContent.Image) -> PhotoViewData?,
     modifier: Modifier = Modifier,
@@ -247,6 +249,8 @@ fun ReaderScreen(
                             document = state.document,
                             current = current,
                             loading = state.hasMore,
+                            error = (state.loading as? LoadStatus.Error)?.error,
+                            onRetry = onRetry,
                             onGo = { index -> scope.launch { listState.scrollToItem(index + 1) } },
                         )
                         Box(Modifier.fillMaxHeight().width(1.dp).background(colors.divider))
@@ -268,7 +272,7 @@ fun ReaderScreen(
 
 /** The contents, open beside the text on a wide window: on paper, like the text. */
 @Composable
-private fun ContentsPane(document: ReaderDocument, current: Int, loading: Boolean, onGo: (block: Int) -> Unit) {
+private fun ContentsPane(document: ReaderDocument, current: Int, loading: Boolean, error: Throwable?, onRetry: () -> Unit, onGo: (block: Int) -> Unit) {
     Column(
         modifier = Modifier
             .width(ContentsPaneWidth)
@@ -277,7 +281,7 @@ private fun ContentsPane(document: ReaderDocument, current: Int, loading: Boolea
             .padding(horizontal = Spacing.md)
             .padding(top = Spacing.md),
     ) {
-        Contents(document, current, loading, onGo, listModifier = Modifier.weight(1f))
+        Contents(document, current, loading, error, onRetry, onGo, listModifier = Modifier.weight(1f))
     }
 }
 
@@ -291,7 +295,7 @@ private fun ReaderContent(
     onBack: () -> Unit,
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
-    onOpenSubPosts: (postId: Long) -> Unit,
+    onOpenSubPosts: ((postId: Long) -> Unit)?,
     onReadUpTo: (postId: Long) -> Unit,
     photoViewData: (postId: Long, PostContent.Image) -> PhotoViewData?,
     modifier: Modifier,
@@ -315,9 +319,8 @@ private fun ReaderContent(
     val block = document.blocks.getOrNull(current)
     val chapter = document.chapterAt(current).let { document.chapters.getOrNull(it)?.title }
     val progress = when {
-        block == null -> 0
-        atEnd && !state.hasMore -> 100
-        else -> (block.floor * 100 / state.lastFloor.coerceAtLeast(1)).coerceIn(0, 99)
+        block != null && atEnd && !state.hasMore -> 100
+        else -> document.progressAt(current, state.lastFloor)
     }
 
     LaunchedEffect(listState, document) {
@@ -337,6 +340,10 @@ private fun ReaderContent(
             }
     }
     BackHandler(enabled = chromeShown && !touchExploration && sheet == null) { chrome = false }
+    // Reading on puts the tools away
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) chrome = false }
+    }
 
     val pageMargin = if (LocalWindowSizeClass.current.widthSizeClass == WindowWidthSizeClass.Compact) Dimens.PageGutter else Dimens.PageGutterWide
     val thread = state.thread
@@ -398,6 +405,8 @@ private fun ReaderContent(
                         document = document,
                         current = current,
                         loading = state.hasMore,
+                        error = (state.loading as? LoadStatus.Error)?.error,
+                        onRetry = onRetry,
                         onGo = { index ->
                             chrome = false
                             scope.launch { listState.scrollToItem(index + 1) }
@@ -468,7 +477,9 @@ private fun ReaderContent(
                 exit = fadeOut(Motion.fadeOut()),
                 modifier = Modifier.align(Alignment.Center),
             ) {
-                WavyLoader(color = colors.textSecondary)
+                // Not at the floor it opens at yet, there is no text to say it under
+                val stopped = state.loading as? LoadStatus.Error
+                if (stopped != null) ReaderFailure(stopped.error, onRetry) else WavyLoader(color = colors.textSecondary)
             }
             // A quiet running head while the chrome is away: where in the text, and how far through
             AnimatedVisibility(
@@ -543,7 +554,7 @@ private fun ReaderBlockView(
     addSpace: Boolean,
     notesOpen: Boolean,
     onToggleNotes: () -> Unit,
-    onOpenSubPosts: (Long) -> Unit,
+    onOpenSubPosts: ((Long) -> Unit)?,
     photoViewData: (Long, PostContent.Image) -> PhotoViewData?,
 ) {
     val colors = ExtendedTheme.colors
@@ -631,16 +642,28 @@ private fun ReaderBlockView(
         )
 
         is ReaderBlock.Notes -> Column(modifier = Modifier.padding(bottom = Spacing.lg)) {
-            Text(
-                text = pluralStringResource(R.plurals.reader_notes, block.notes.size, block.notes.size),
-                style = TextStyles.caption,
-                color = colors.textSecondary,
+            val turn by animateFloatAsState(if (notesOpen) 180f else 0f, Motion.settle(), label = "notesArrow")
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
                     .border(1.dp, colors.divider, Corners.sm)
                     .clickable(interactionSource = null, indication = PressFeedback.overlay(Corners.sm), onClick = onToggleNotes)
                     .padding(horizontal = Spacing.sm, vertical = Spacing.xs),
-            )
+            ) {
+                Text(
+                    text = pluralStringResource(R.plurals.reader_notes, block.notes.size, block.notes.size),
+                    style = TextStyles.caption,
+                    color = colors.textSecondary,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = Symbols.ExpandMore,
+                    contentDescription = null,
+                    tint = colors.textSecondary,
+                    modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = turn },
+                )
+            }
             // The notes open under their line in place, and close the same way
             Reveal(Unit.takeIf { notesOpen }) {
                 Column(
@@ -670,7 +693,7 @@ private fun ReaderBlockView(
                 .padding(bottom = size.value.dp * 1.2f),
         ) {
             Text(text = "#${block.floor} · ${formatDate(block.time)}", style = TextStyles.footnote, color = colors.textSecondary)
-            if (block.subPostCount > 0) {
+            if (block.subPostCount > 0 && onOpenSubPosts != null) {
                 val interaction = remember { MutableInteractionSource() }
                 Text(
                     text = pluralStringResource(R.plurals.title_sub_posts_header, block.subPostCount, block.subPostCount),
@@ -699,22 +722,38 @@ private fun ReaderEnd(loading: LoadStatus, hasMore: Boolean, empty: Boolean, onR
     ) {
         val face = when {
             loading is LoadStatus.Error -> EndFace.Error
-            loading == LoadStatus.Loading || hasMore || empty -> EndFace.Loading
+            loading == LoadStatus.Loading || hasMore -> EndFace.Loading
+            empty -> EndFace.Empty
             else -> EndFace.UpToDate
         }
-        ContentSwap(targetState = face, contentAlignment = Alignment.Center) { shown ->
+        ContentSwap(targetState = face to (loading as? LoadStatus.Error)?.error, contentKey = { it.first }, contentAlignment = Alignment.Center) { (shown, error) ->
             when (shown) {
-                EndFace.Error -> SecondaryButton(onClick = onRetry) {
-                    Text(text = stringResource(R.string.button_retry), style = TextStyles.label)
-                }
+                EndFace.Error -> error?.let { ReaderFailure(it, onRetry) }
                 EndFace.Loading -> WavyLoader(color = colors.textSecondary)
+                EndFace.Empty -> Text(text = stringResource(R.string.reader_empty), style = TextStyles.footnote, color = colors.textSecondary)
                 EndFace.UpToDate -> Text(text = stringResource(R.string.reader_up_to_date), style = TextStyles.footnote, color = colors.textSecondary)
             }
         }
     }
 }
 
-private enum class EndFace { Loading, Error, UpToDate }
+/** Why the text stops here, and a way to go on. */
+@Composable
+private fun ReaderFailure(error: Throwable, onRetry: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        Text(
+            text = error.userMessage(LocalContext.current),
+            style = TextStyles.footnote,
+            color = ExtendedTheme.colors.textSecondary,
+            textAlign = TextAlign.Center,
+        )
+        SecondaryButton(onClick = onRetry) {
+            Text(text = stringResource(R.string.button_retry), style = TextStyles.label)
+        }
+    }
+}
+
+private enum class EndFace { Loading, Error, Empty, UpToDate }
 
 /** The tools, in a capsule like the navigation bar's: icons with short labels. */
 @Composable
@@ -811,12 +850,22 @@ private fun ReaderSheetLayout(onDismiss: () -> Unit, content: @Composable Column
 }
 
 @Composable
-private fun ContentsSheet(document: ReaderDocument, current: Int, loading: Boolean, onGo: (block: Int) -> Unit, onDismiss: () -> Unit) {
+private fun ContentsSheet(
+    document: ReaderDocument,
+    current: Int,
+    loading: Boolean,
+    error: Throwable?,
+    onRetry: () -> Unit,
+    onGo: (block: Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
     ReaderSheetLayout(onDismiss) { close ->
         Contents(
             document = document,
             current = current,
             loading = loading,
+            error = error,
+            onRetry = onRetry,
             onGo = { block ->
                 onGo(block)
                 close()
@@ -832,6 +881,9 @@ private fun ColumnScope.Contents(
     document: ReaderDocument,
     current: Int,
     loading: Boolean,
+    /** What kept the rest from loading, if anything did. */
+    error: Throwable?,
+    onRetry: () -> Unit,
     onGo: (block: Int) -> Unit,
     listModifier: Modifier,
 ) {
@@ -875,7 +927,7 @@ private fun ColumnScope.Contents(
             if (loading) {
                 item(key = "loading") {
                     Box(contentAlignment = Alignment.Center, modifier = Modifier.motionItem(this).fillMaxWidth().padding(Spacing.md)) {
-                        WavyLoader(color = colors.textSecondary)
+                        if (error != null) ReaderFailure(error, onRetry) else WavyLoader(color = colors.textSecondary)
                     }
                 }
             }

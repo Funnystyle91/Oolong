@@ -80,6 +80,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -107,6 +108,7 @@ import oolong.client.model.PhotoViewData
 import oolong.client.model.PicItem
 import oolong.client.ui.components.ErrorTipScreen
 import oolong.client.ui.components.ErrorType
+import oolong.client.ui.components.RetryOnReconnect
 import oolong.client.ui.components.TipScreen
 import oolong.client.ui.designsystem.AccompanistWebChromeClient
 import oolong.client.ui.designsystem.AccompanistWebViewClient
@@ -399,6 +401,7 @@ private fun PageError(error: WebResourceError, onReload: () -> Unit) {
         }
     }
     if (offline) {
+        RetryOnReconnect(enabled = true, onRetry = onReload)
         ErrorTipScreen(errorType = ErrorType.NETWORK, errorMessage = "", actions = reload)
         return
     }
@@ -665,17 +668,18 @@ private fun rememberTargetMenu(): (PageTarget) -> List<ContextMenuItem> {
 @Composable
 private fun rememberDownloadAsk(): (url: String, userAgent: String?, cookie: String?, disposition: String?, mimeType: String?, length: Long, onAnswered: () -> Unit) -> Unit {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val title = stringResource(id = R.string.web_download_title)
     val download = stringResource(id = R.string.web_download)
     val cancel = stringResource(id = R.string.button_cancel)
     val started = stringResource(id = R.string.web_download_started)
-    return remember(context) {
+    return remember(context, resources) {
         { url, userAgent, cookie, disposition, mimeType, length, onAnswered ->
             val fileName = URLUtil.guessFileName(url, disposition, mimeType)
-            val size = if (length > 0) "（${Formatter.formatShortFileSize(context, length)}）" else ""
+            val name = if (length > 0) resources.getString(R.string.web_download_file, fileName, Formatter.formatShortFileSize(context, length)) else fileName
             AppDialogs.show(
                 AppDialog.Message(
-                    message = fileName + size,
+                    message = name,
                     title = title,
                     confirm = download,
                     onConfirm = {
@@ -683,8 +687,7 @@ private fun rememberDownloadAsk(): (url: String, userAgent: String?, cookie: Str
                             cookie?.let { put("Cookie", it) }
                             userAgent?.let { put("User-Agent", it) }
                         }
-                        FileUtil.downloadBySystem(context, FileUtil.FILE_TYPE_DOWNLOAD, url, fileName, headers, mimeType)
-                        context.toastShort(started)
+                        FileUtil.downloadBySystem(context, FileUtil.FILE_TYPE_DOWNLOAD, url, fileName, headers, mimeType) { context.toastShort(started) }
                         onAnswered()
                     },
                     cancel = cancel,

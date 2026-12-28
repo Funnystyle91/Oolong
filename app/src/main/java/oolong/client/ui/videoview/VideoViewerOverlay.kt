@@ -133,6 +133,8 @@ import kotlinx.coroutines.launch
 import oolong.client.R
 import oolong.client.data.settings.SettingKeys
 import oolong.client.data.settings.Settings
+import oolong.client.navigation.LocalNavigator
+import oolong.client.navigation.LoginKey
 import oolong.client.ui.components.LocalAccount
 import oolong.client.ui.designsystem.ContextMenuItem
 import oolong.client.ui.designsystem.IconButton
@@ -319,9 +321,6 @@ internal fun VideoViewerOverlay(viewer: VideoViewer, opening: VideoOpening, orig
         var drag by remember { mutableStateOf(Offset.Zero) }
         // The video on its way back into place, for the next finger to catch
         var rebound by remember { mutableStateOf<Job?>(null) }
-        // Felt where letting go starts to close the viewer, and where it stops doing so
-        val haptics = rememberHaptics()
-        val dismissFeel = remember(haptics) { ThresholdHaptics(haptics) }
         var closingFade by remember { mutableFloatStateOf(1f) }
         val dragScale = 1f - (drag.y.coerceAtLeast(0f) / container.height).coerceIn(0f, 1f) * 0.45f
         val dragFade = 1f - (abs(drag.y) / (container.height * 0.5f)).coerceIn(0f, 1f)
@@ -486,6 +485,7 @@ internal fun VideoViewerOverlay(viewer: VideoViewer, opening: VideoOpening, orig
         }
 
         val onClose by rememberUpdatedState<(Velocity) -> Unit> { close(it) }
+        val navigator = LocalNavigator.current
         BackHandler(enabled = phase != Phase.Closing && !mini) {
             if (turned) setLandscape(false) else close()
         }
@@ -581,6 +581,9 @@ internal fun VideoViewerOverlay(viewer: VideoViewer, opening: VideoOpening, orig
         )
         Box(modifier = Modifier.fillMaxSize().drawBehind { if (endDim > 0f) drawRect(Color.Black.copy(alpha = endDim)) })
 
+        val haptics = rememberHaptics()
+        // Felt where letting go starts to close the viewer, and where it stops doing so
+        val dismissFeel = remember(haptics) { ThresholdHaptics(haptics) }
         // Fingers on the video
         if (!shrunk) Box(
             modifier = Modifier
@@ -729,7 +732,18 @@ internal fun VideoViewerOverlay(viewer: VideoViewer, opening: VideoOpening, orig
                 Refocus(targetState = center, modifier = Modifier.align(Alignment.Center).graphicsLayer { alpha = controls }) { shown ->
                     when (shown) {
                         CenterShows.Seek -> SeekTime(seekTarget ?: 0L, duration)
-                        CenterShows.Failure -> error?.let { Failure(it.message(signedIn), onRetry = ::retry) }
+                        CenterShows.Failure -> error?.let {
+                            val message = it.message(signedIn)
+                            // Signing in is what is missing, and the page to do it is under the viewer
+                            if (message == R.string.video_sign_in) {
+                                MediaFailure(stringResource(message), stringResource(R.string.button_login)) {
+                                    close()
+                                    navigator.navigate(LoginKey)
+                                }
+                            } else {
+                                MediaFailure(stringResource(message), stringResource(R.string.button_retry), ::retry)
+                            }
+                        }
                         CenterShows.Replay -> BigButton(Symbols.ReplayFill, stringResource(id = R.string.btn_play)) { togglePlaying() }
                         CenterShows.Play -> BigButton(Symbols.PlayArrowFill, stringResource(id = R.string.btn_play)) { togglePlaying() }
                         CenterShows.Loading -> WavyLoader(color = Color.White, modifier = Modifier.size(44.dp))
@@ -1062,16 +1076,23 @@ private fun BoxScope.VideoChrome(
                 .statusBarsPadding()
                 .padding(start = 12.dp + sides, top = 8.dp),
         )
-        if (onPip != null) {
-            TopButton(
-                icon = Symbols.PictureInPictureAlt,
-                description = stringResource(id = R.string.video_pip),
-                onClick = onPip,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(end = 12.dp + sides, top = 8.dp),
-            )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(end = 12.dp + sides, top = 8.dp),
+        ) {
+            // Sideways there is no room for them over the playing controls
+            if (landscape) VideoActions(saving, onCopyLink, onShare, onSave)
+            if (onPip != null) {
+                TopButton(
+                    icon = Symbols.PictureInPictureAlt,
+                    description = stringResource(id = R.string.video_pip),
+                    onClick = onPip,
+                )
+            }
         }
 
         Column(
@@ -1105,11 +1126,7 @@ private fun BoxScope.VideoChrome(
                             )
                         }
                     }
-                    MediaGlassActions {
-                        RoundAction(Symbols.Link, stringResource(id = R.string.title_copy_link), onCopyLink)
-                        RoundAction(Symbols.Share, stringResource(id = R.string.title_share), onShare)
-                        SaveAction(saving = saving, onClick = onSave)
-                    }
+                    VideoActions(saving, onCopyLink, onShare, onSave)
                 }
             }
             Row(
@@ -1252,12 +1269,12 @@ private fun SeekTime(target: Long, duration: Long) {
 }
 
 @Composable
-private fun Failure(message: Int, onRetry: () -> Unit) {
+internal fun MediaFailure(message: String, action: String, onAction: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(text = stringResource(id = message), color = Color.White, fontSize = 15.sp)
-        MediaGlassPill(onClick = onRetry) {
+        Text(text = message, color = Color.White, fontSize = 15.sp)
+        MediaGlassPill(onClick = onAction) {
             Text(
-                text = stringResource(id = R.string.button_retry),
+                text = action,
                 color = Color.White,
                 fontSize = 14.sp,
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 7.dp),
@@ -1292,16 +1309,25 @@ private fun RoundAction(icon: ImageVector, description: String, onClick: () -> U
     }
 }
 
+/** What can be done with the video besides playing it. */
+@Composable
+private fun VideoActions(saving: Float?, onCopyLink: () -> Unit, onShare: () -> Unit, onSave: () -> Unit) {
+    MediaGlassActions {
+        RoundAction(Symbols.Link, stringResource(id = R.string.title_copy_link), onCopyLink)
+        RoundAction(Symbols.Share, stringResource(id = R.string.title_share), onShare)
+        SaveAction(saving = saving, description = stringResource(id = R.string.video_save), onClick = onSave)
+    }
+}
+
 /** A button along the top, over the video. */
 @Composable
 private fun TopButton(icon: ImageVector, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     MediaGlassIconButton(icon = icon, description = description, onClick = onClick, modifier = modifier, size = 40.dp)
 }
 
-/** Saves the video; while it downloads, a ring fills in the button's place, which then does nothing. */
+/** Saves the picture or video; while it downloads, a ring fills in the button's place, which then does nothing. */
 @Composable
-private fun SaveAction(saving: Float?, onClick: () -> Unit) {
-    val description = stringResource(id = R.string.video_save)
+internal fun SaveAction(saving: Float?, description: String, onClick: () -> Unit) {
     // Download, waiting, the ring and back each refocus into the next; the ring fills smoothly
     val face = when {
         saving == null -> 0

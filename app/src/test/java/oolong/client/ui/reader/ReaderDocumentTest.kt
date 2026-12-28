@@ -182,4 +182,15 @@ class ReaderDocumentTest {
         val next = buildReaderDocument(posts + post(4, "第九十九章\n$long") + post(5, "第三章\n$long"), known)
         assertTrue(HeadingKind.Chapter in next.kinds)
     }
+
+    @Test
+    fun progressCountsTheBlocksOfALongFloor() {
+        val document = buildReaderDocument(listOf(post(1, List(4) { "A paragraph long enough not to be taken for a note." }.joinToString("\n"))))
+        val progress = document.blocks.indices.map { document.progressAt(it, lastFloor = 1) }
+
+        assertEquals(0, progress.first())
+        assertEquals(progress.sorted(), progress)
+        assertTrue(progress.toSet().size > 1)
+        assertTrue(progress.last() < 100)
+    }
 }
