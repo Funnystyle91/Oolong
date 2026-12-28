@@ -106,7 +106,7 @@ class HomeViewModel @Inject constructor(
             loggedIn = uid?.isNotEmpty() ?: true,
             signing = signing,
         )
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, HomeState(load = LoadStatus.Loading))
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, HomeState(load = LoadStatus.Loading, loggedIn = true))
 
     /** Loads the followed forums again because the user asked, saying so if it fails. */
     fun refresh() = actions.launch("refresh") {
@@ -114,7 +114,7 @@ class HomeViewModel @Inject constructor(
         refreshing.value = true
         runCatching { repository.reloadFollowedForums(uid) }
             .onSuccess { unfollowed.value = emptySet() }
-            .onFailure { if (state.value.forums.isNotEmpty()) messages.showError(R.string.toast_load_failed, it) }
+            .onFailure { if (state.value.forums.isNotEmpty()) messages.showError(R.string.toast_refresh_failed, it) }
         refreshing.value = false
     }
 
@@ -128,7 +128,7 @@ class HomeViewModel @Inject constructor(
     }
 
     fun unpin(forum: FollowedForum) = actions.launch("pin-${forum.id}") {
-        runCatching { repository.unpin(forum.id) }.onFailure { messages.showError(R.string.toast_top_forum_failed, it) }
+        runCatching { repository.unpin(forum.id) }.onFailure { messages.showError(R.string.toast_unpin_forum_failed, it) }
     }
 
     fun unfollow(forum: FollowedForum) = actions.launch("unfollow-${forum.id}") {

@@ -80,7 +80,6 @@ import androidx.compose.ui.util.lerp
 import oolong.client.R
 import oolong.client.navigation.ForumKey
 import oolong.client.navigation.Navigator
-import oolong.client.navigation.ThreadKey
 import oolong.client.navigation.UserProfileKey
 import oolong.client.ui.designsystem.BaseTextField
 import oolong.client.ui.designsystem.ChromeStyle
@@ -96,6 +95,7 @@ import oolong.client.ui.search.SearchFieldPlace
 import oolong.client.ui.search.SearchScreen
 import oolong.client.ui.search.SearchState
 import oolong.client.ui.search.SearchViewModel
+import oolong.client.ui.search.threadKey
 import oolong.core.designsystem.theme.LocalReduceMotion
 import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.PressFeedback
@@ -511,7 +511,7 @@ fun MainSearchContent(
         onClearHistory = viewModel::clearHistory,
         onOpenForum = { navigator.navigate(ForumKey(it)) },
         onOpenUser = { navigator.navigate(UserProfileKey(it)) },
-        onOpenThread = { navigator.navigate(ThreadKey(threadId = it.threadId)) },
+        onOpenThread = { navigator.navigate(it.threadKey()) },
         fieldPlace = if (atTop) SearchFieldPlace.TopBar else SearchFieldPlace.Elsewhere,
     )
 }

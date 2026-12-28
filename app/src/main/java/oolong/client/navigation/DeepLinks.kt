@@ -17,6 +17,7 @@ fun Uri.toDeepLinkKey(): Key? {
         "notifications" -> NotificationsKey(argument?.toIntOrNull() ?: 0)
         "history" -> HistoryKey
         "search" -> SearchKey(getQueryParameter("keyword").orEmpty())
+        "login" -> LoginKey
         "favorite" -> ThreadStoreKey
         "topics" -> HotTopicListKey
         "topic" -> argument?.toLongOrNull()?.let { TopicKey(it, getQueryParameter("name").orEmpty()) }

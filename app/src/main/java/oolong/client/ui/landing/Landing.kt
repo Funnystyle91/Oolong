@@ -127,7 +127,7 @@ private enum class Stage {
  * page, which is already there under it.
  */
 @Composable
-fun LandingHost() {
+fun LandingHost(onShowing: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     var stage by rememberSaveable {
         mutableStateOf(
@@ -138,6 +138,7 @@ fun LandingHost() {
             }
         )
     }
+    LaunchedEffect(stage) { onShowing(stage != Stage.Gone) }
     if (stage == Stage.Gone) return
     Landing(stage = stage, onStage = { stage = it })
 }
@@ -160,7 +161,7 @@ private fun Landing(stage: Stage, onStage: (Stage) -> Unit) {
         onPauseOrDispose {}
     }
 
-    // Usage statistics are asked on the welcome only; after an import the update's own question comes later.
+    // Usage statistics are asked on the welcome only; an import keeps the answer.
     // Checked to start with: they carry nothing that tells devices apart, and can be turned off here or in settings
     var usageStats by rememberSaveable { mutableStateOf(true) }
     val usageStatsDialog = rememberDialogState()
@@ -169,10 +170,12 @@ private fun Landing(stage: Stage, onStage: (Stage) -> Unit) {
     fun leave(then: () -> Unit = {}) {
         if (state.leaving) return
         state.leaving = true
-        if (stage == Stage.Welcome) {
-            Settings.of(context)[SettingKeys.UsageStats] = usageStats
+        // After an import it is what was chosen before it
+        val send = if (stage == Stage.Welcome) usageStats else LegacyImport.takeUsageStats(context)
+        if (send != null) {
+            Settings.of(context)[SettingKeys.UsageStats] = send
             Settings.of(context)[SettingKeys.UsageStatsAsked] = true
-            if (usageStats) UsageStats.sendSoon(context)
+            if (send) UsageStats.sendSoon(context)
         }
         then()
         scope.launch {
@@ -189,6 +192,7 @@ private fun Landing(stage: Stage, onStage: (Stage) -> Unit) {
             val ok = state.import(onCleared = { shown = Stage.Importing }) { LegacyImport.receive(context, uri) }
             val activity = context.findActivity()
             if (ok && activity != null) {
+                LegacyImport.keepUsageStats(context, usageStats)
                 LegacyImport.restart(activity)
             } else {
                 context.toastShort(R.string.toast_import_legacy_failed)

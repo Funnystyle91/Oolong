@@ -293,7 +293,12 @@ fun MainPage(
     }
     // After the tabs' handler, so it is asked first: back from results goes to the history
     MyBackHandler(enabled = search.open) {
-        if (searchKeyword.isNotEmpty()) searchViewModel?.search("") else closeSearch()
+        if (searchKeyword.isNotEmpty()) {
+            searchInput = ""
+            searchViewModel?.search("")
+        } else {
+            closeSearch()
+        }
     }
 }
 

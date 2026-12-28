@@ -125,7 +125,10 @@ class HotViewModel @Inject constructor(
             val results = listOf(topics.await(), threads.await(), forums.await())
             results.firstNotNullOfOrNull { it.exceptionOrNull() as? CancellationException }?.let { throw it }
             if (results.all { it.isFailure }) {
-                local.update { it.copy(load = LoadStatus.Error(results.first().exceptionOrNull()!!)) }
+                val error = results.first().exceptionOrNull()!!
+                // What was there stays, so a word says it is not new
+                if (local.value.topics.isNotEmpty()) messages.showError(R.string.toast_refresh_failed, error)
+                local.update { it.copy(load = LoadStatus.Error(error)) }
                 return@launch
             }
             local.update {
@@ -157,7 +160,7 @@ class HotViewModel @Inject constructor(
                 throw e
             } catch (e: Throwable) {
                 local.update { it.copy(threadMeasure = previous, switchingThreads = false) }
-                messages.show(R.string.toast_load_failed)
+                messages.showError(R.string.toast_load_failed, e)
             }
         }
     }
@@ -179,7 +182,7 @@ class HotViewModel @Inject constructor(
                 throw e
             } catch (e: Throwable) {
                 local.update { it.copy(forumMeasure = previous, switchingForums = false) }
-                messages.show(R.string.toast_load_failed)
+                messages.showError(R.string.toast_load_failed, e)
             }
         }
     }
@@ -192,12 +195,25 @@ class HotViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 forumRepository.like(id, forum.forum.name)
+                viewModelScope.launch {
+                    if (messages.ask(R.string.toast_followed_forum, R.string.button_undo, forum.forum.name)) unfollow(forum)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
                 local.update { it.copy(followed = it.followed - id) }
-                messages.show(R.string.toast_follow_forum_failed, forum.forum.name)
+                messages.showError(R.string.toast_follow_forum_failed, e)
             }
+        }
+    }
+
+    /** Takes back a follow made here. */
+    private suspend fun unfollow(forum: RankedForum) {
+        val id = forum.forum.id
+        local.update { it.copy(followed = it.followed - id) }
+        runCatching { forumRepository.unlike(id, forum.forum.name) }.onFailure { e ->
+            local.update { it.copy(followed = it.followed + id) }
+            messages.showError(R.string.toast_unlike_failed, e)
         }
     }
 }

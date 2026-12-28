@@ -22,16 +22,9 @@ import android.view.inputmethod.InputMethodManager
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Surface
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
@@ -49,7 +42,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -60,7 +52,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withLink
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.net.toUri
@@ -82,11 +73,13 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -99,7 +92,7 @@ import oolong.client.background.notify.JobServiceUtil
 import oolong.client.background.notify.NotifyJobService
 import oolong.client.background.sign.AutoSign
 import oolong.client.data.account.AccountRepository
-import oolong.client.data.error.userMessage
+import oolong.client.data.error.isSignedOut
 import oolong.client.data.history.ReadThreads
 import oolong.client.data.identity.ClientUtils
 import oolong.client.data.legacy.LegacyImport
@@ -107,7 +100,6 @@ import oolong.client.data.link.ClipBoardForumLink
 import oolong.client.data.link.ClipBoardLink
 import oolong.client.data.link.ClipBoardLinkDetector
 import oolong.client.data.link.ClipBoardThreadLink
-import oolong.client.data.link.QuickPreviewUtil
 import oolong.client.data.link.toTiebaKey
 import oolong.client.data.settings.SettingKeys
 import oolong.client.data.settings.Settings
@@ -121,8 +113,10 @@ import oolong.client.navigation.CrashLogsKey
 import oolong.client.navigation.ForumKey
 import oolong.client.navigation.Key
 import oolong.client.navigation.LocalNavigator
+import oolong.client.navigation.LoginKey
 import oolong.client.navigation.Navigator
 import oolong.client.navigation.NewWindow
+import oolong.client.navigation.OKSignSettingsKey
 import oolong.client.navigation.Page
 import oolong.client.navigation.SearchKey
 import oolong.client.navigation.StorageKey
@@ -139,15 +133,12 @@ import oolong.client.ui.components.LocalReadThreads
 import oolong.client.ui.components.rememberMinuteClock
 import oolong.client.ui.designsystem.AlertDialog
 import oolong.client.ui.designsystem.AppDialogHost
-import oolong.client.ui.designsystem.Avatar
-import oolong.client.ui.designsystem.AvatarIcon
-import oolong.client.ui.designsystem.Dialog
+import oolong.client.ui.designsystem.AppToast
 import oolong.client.ui.designsystem.DialogNegativeButton
 import oolong.client.ui.designsystem.DialogPositiveButton
 import oolong.client.ui.designsystem.LocalPageShortcuts
 import oolong.client.ui.designsystem.LocalWallpaperGlass
 import oolong.client.ui.designsystem.PageShortcuts
-import oolong.client.ui.designsystem.Sizes
 import oolong.client.ui.designsystem.adaptive.DevicePosture
 import oolong.client.ui.designsystem.adaptive.isBookPosture
 import oolong.client.ui.designsystem.adaptive.isSeparating
@@ -167,10 +158,7 @@ import oolong.client.ui.settings.theme.repairWallpaper
 import oolong.client.util.PermissionUtils
 import oolong.client.util.isIgnoringBatteryOptimizations
 import oolong.client.util.newIntentFilter
-import oolong.client.util.requestIgnoreBatteryOptimizations
 import oolong.client.util.requestPermission
-import oolong.client.util.toastShort
-import oolong.core.designsystem.theme.SmoothCornerShape
 import java.io.File
 import java.util.Locale
 import javax.inject.Inject
@@ -185,6 +173,9 @@ private val EXTERNAL_LINK_SCHEMES = setOf("http", "https", "tbfrs", "tbpb", "com
 
 // Length of the splash icon animation in ic_splash_screen_anim
 internal const val SPLASH_ICON_MILLIS = 400L
+
+/** How much of what a link in the clipboard leads to is named in offering it. */
+private const val ClipBoardTitleLength = 24
 
 @AndroidEntryPoint
 open class MainActivity : AppCompatActivity() {
@@ -273,14 +264,21 @@ open class MainActivity : AppCompatActivity() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                toastShort(e.userMessage(this@MainActivity))
                 Log.w("MainActivity", "Failed to refresh account", e)
+                // The person asked for nothing here, so only what they have to mend is said: a login
+                // that ran out. Anything else is made good by the next launch
+                if (e.isSignedOut() && AppToast.ask(getString(R.string.toast_login_expired), getString(R.string.button_log_in_again), long = true)) {
+                    navigate(LoginKey)
+                }
             }
         }
     }
 
+    /** Asks to send notifications, once: said no to, it is asked for again only where it is needed, as in the sign-in settings. */
     private fun requestNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && accountRepository.current.value != null) {
+        val settings = Settings.of(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && accountRepository.current.value != null && !settings[SettingKeys.NotificationsAsked]) {
+            settings[SettingKeys.NotificationsAsked] = true
             requestPermission {
                 permissions = listOf(PermissionUtils.POST_NOTIFICATIONS)
                 description = getString(R.string.desc_permission_post_notifications)
@@ -337,6 +335,19 @@ open class MainActivity : AppCompatActivity() {
         }, 100)
     }
 
+    /**
+     * Today's sign-in did not start at its time and starts now instead. Where the system's battery
+     * saving may be why, the person is told once, with the way to the settings that mend it.
+     */
+    private suspend fun sayAutoSignMissed() {
+        val settings = Settings.of(this)
+        if (isIgnoringBatteryOptimizations() || settings[SettingKeys.IgnoreBatteryOptimizationsDialog]) return
+        settings[SettingKeys.IgnoreBatteryOptimizationsDialog] = true
+        withContext(Dispatchers.Main) {
+            if (AppToast.ask(getString(R.string.toast_auto_sign_missed), getString(R.string.button_view), long = true)) navigate(OKSignSettingsKey)
+        }
+    }
+
     override fun onStop() {
         if (!alone) {
             handler.removeCallbacksAndMessages(null)
@@ -377,7 +388,9 @@ open class MainActivity : AppCompatActivity() {
                 syncNotifyJob(accountRepository.current.value != null)
                 runCatching {
                     AutoSign.schedule(this@MainActivity)
+                    val missed = AutoSign.wasMissed(this@MainActivity)
                     AutoSign.catchUp(this@MainActivity, foreground = true)
+                    if (missed) sayAutoSignMissed()
                 }
             }
         }
@@ -473,118 +486,38 @@ open class MainActivity : AppCompatActivity() {
                 navigate(ForumKey(link.forumName))
             }
 
-            else -> {
-//                launchUrl(this, link.url)
-            }
+            else -> navigate(link.url.toUri().toTiebaKey() ?: WebViewKey(link.url))
         }
     }
 
+    /** Whether the welcome covers the app, as it may until it says otherwise. */
+    private val landingShowing = MutableStateFlow(true)
+
+    /** Offers the link in the clipboard over whatever page is open, without stopping what is done there. */
     @Composable
-    private fun ClipBoardDetectDialog() {
-        val previewInfo by ClipBoardLinkDetector.previewInfoStateFlow.collectAsState()
-
-        val dialogState = rememberDialogState()
-
-        LaunchedEffect(previewInfo) {
-            if (previewInfo != null) {
-                dialogState.show()
-            }
-        }
-        // Answered or dismissed, it is not offered again, even if the activity is recreated
-        LaunchedEffect(dialogState) {
-            snapshotFlow { dialogState.show }.drop(1).filter { !it }.collect { ClipBoardLinkDetector.consume() }
-        }
-
-        Dialog(
-            dialogState = dialogState,
-            title = {
-                Text(text = stringResource(id = R.string.title_dialog_clip_board_tieba_url))
-            },
-            buttons = {
-                DialogPositiveButton(text = stringResource(id = R.string.button_open)) {
-                    previewInfo?.let {
-                        openClipBoardLink(it.clipBoardLink)
-                    }
+    private fun ClipBoardLinkOffer() {
+        LaunchedEffect(Unit) {
+            ClipBoardLinkDetector.previewInfoStateFlow.collectLatest { preview ->
+                if (preview == null) return@collectLatest
+                // The welcome covers the pages: what is opened then would open unseen under it
+                landingShowing.first { !it }
+                // Until what it links to has loaded, its title is only its address
+                val title = preview.title?.takeIf { it != preview.url }
+                val text = if (title == null) {
+                    getString(R.string.toast_clipboard_link)
+                } else {
+                    getString(R.string.toast_clipboard_link_to, if (title.length > ClipBoardTitleLength) title.take(ClipBoardTitleLength) + "…" else title)
                 }
-                DialogNegativeButton(text = stringResource(id = R.string.btn_close))
-            },
-        ) {
-            previewInfo?.let {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 24.dp),
-                    border = BorderStroke(1.dp, ExtendedTheme.colors.divider),
-                    shape = SmoothCornerShape(6.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        modifier = Modifier.padding(16.dp)
-                    ) {
-                        it.icon?.let { icon ->
-                            if (icon.type == QuickPreviewUtil.Icon.TYPE_DRAWABLE_RES) {
-                                AvatarIcon(
-                                    resId = icon.res,
-                                    size = Sizes.Medium,
-                                    contentDescription = null
-                                )
-                            } else {
-                                Avatar(
-                                    data = icon.url,
-                                    size = Sizes.Medium,
-                                    contentDescription = null
-                                )
-                            }
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            it.title?.let { title ->
-                                Text(text = title, style = MaterialTheme.typography.subtitle1)
-                            }
-                            it.subtitle?.let { subtitle ->
-                                Text(text = subtitle, style = MaterialTheme.typography.body2)
-                            }
-                        }
-                    }
-                }
+                if (AppToast.ask(text, getString(R.string.button_open), long = true)) openClipBoardLink(preview.clipBoardLink)
+                // Answered or gone by, it is not offered again, even if the activity is recreated
+                ClipBoardLinkDetector.consume()
             }
         }
     }
 
     @Composable
     private fun Content() {
-        val okSignAlertDialogState = rememberDialogState()
-        ClipBoardDetectDialog()
-        AlertDialog(
-            dialogState = okSignAlertDialogState,
-            title = { Text(text = stringResource(id = R.string.title_dialog_oksign_battery_optimization)) },
-            content = { Text(text = stringResource(id = R.string.message_dialog_oksign_battery_optimization)) },
-            buttons = {
-                DialogPositiveButton(
-                    text = stringResource(id = R.string.button_go_to_ignore_battery_optimization),
-                    onClick = {
-                        requestIgnoreBatteryOptimizations()
-                    }
-                )
-                DialogNegativeButton(
-                    text = stringResource(id = R.string.button_cancel)
-                )
-                DialogNegativeButton(
-                    text = stringResource(id = R.string.button_dont_remind_again),
-                    onClick = {
-                        Settings.of(this@MainActivity)[SettingKeys.IgnoreBatteryOptimizationsDialog] = true
-                    }
-                )
-            },
-        )
-        LaunchedEffect(Unit) {
-            if (Settings.of(this@MainActivity)[SettingKeys.AutoSign] && !isIgnoringBatteryOptimizations() && !Settings.of(this@MainActivity)[SettingKeys.IgnoreBatteryOptimizationsDialog]) {
-                okSignAlertDialogState.show()
-            }
-        }
+        ClipBoardLinkOffer()
         // After the app went down, once: what happened is kept and can be read, and sent when the
         // person agrees (see CrashReports)
         val crashDialogState = rememberDialogState()
@@ -609,13 +542,13 @@ open class MainActivity : AppCompatActivity() {
                         },
                     )
                     DialogNegativeButton(
-                        text = stringResource(id = R.string.button_view_crash_log),
+                        text = stringResource(id = R.string.button_view),
                         onClick = { navigator?.navigate(CrashLogsKey) },
                     )
                     DialogNegativeButton(text = stringResource(id = R.string.button_dont_send_crash_log))
                 } else {
                     DialogPositiveButton(
-                        text = stringResource(id = R.string.button_view_crash_log),
+                        text = stringResource(id = R.string.button_view),
                         onClick = { navigator?.navigate(CrashLogsKey) },
                     )
                     DialogNegativeButton(text = stringResource(id = R.string.btn_close))
@@ -683,7 +616,11 @@ open class MainActivity : AppCompatActivity() {
                     askToSend = true
                     crashDialogState.show()
                 }
-                CrashReports.Mode.Never -> crashDialogState.show()
+                // Nothing to decide: a word, with the way to the log
+                CrashReports.Mode.Never -> when {
+                    importRestored -> crashDialogState.show()
+                    AppToast.ask(getString(R.string.title_dialog_crashed), getString(R.string.button_view), long = true) -> navigate(CrashLogsKey)
+                }
             }
         }
         TiebaLiteLocalProvider {
@@ -716,7 +653,7 @@ open class MainActivity : AppCompatActivity() {
                         CopySheetHost(copySheets)
                         AppDialogHost()
                         // Over everything, on first launch and after an import
-                        LandingHost()
+                        LandingHost(onShowing = { landingShowing.value = it })
                     }
                 }
 

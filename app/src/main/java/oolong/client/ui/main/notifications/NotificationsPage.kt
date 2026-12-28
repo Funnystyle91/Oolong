@@ -36,13 +36,18 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import oolong.client.R
+import oolong.client.data.error.TiebaNotLoggedInException
 import oolong.client.model.NotificationType
 import oolong.client.navigation.LocalNavigator
+import oolong.client.navigation.LoginKey
 import oolong.client.navigation.Navigator
 import oolong.client.navigation.NotificationsKey
 import oolong.client.navigation.ProvideNavigator
 import oolong.client.navigation.UserFollowsKey
+import oolong.client.ui.components.ErrorTipScreen
+import oolong.client.ui.components.LocalAccount
 import oolong.client.ui.designsystem.BackNavigationIcon
+import oolong.client.ui.designsystem.Button
 import oolong.client.ui.designsystem.CountBadge
 import oolong.client.ui.designsystem.GlassScaffold
 import oolong.client.ui.designsystem.GlassTopBar
@@ -135,6 +140,7 @@ fun NotificationsTab(
     }
     val deleteChat = rememberDeleteChat(onDelete = chatsViewModel::delete)
     val deleteLabel = stringResource(R.string.private_chat_delete)
+    val signedIn = LocalAccount.current != null
     val open: (InboxEntry) -> Unit = { entry ->
         viewModel.open(entry)
         when (entry) {
@@ -153,6 +159,15 @@ fun NotificationsTab(
         },
         modifier = Modifier.fillMaxSize(),
     ) { paddingValues ->
+        // All of it is about an account
+        if (!signedIn) {
+            Box(modifier = Modifier.fillMaxSize().padding(paddingValues), contentAlignment = Alignment.Center) {
+                ErrorTipScreen(error = TiebaNotLoggedInException()) {
+                    Button(onClick = { navigator.navigate(LoginKey) }) { Text(text = stringResource(R.string.button_login)) }
+                }
+            }
+            return@GlassScaffold
+        }
         PullRefresh(
             refreshing = state.refreshing,
             onRefresh = viewModel::refresh,

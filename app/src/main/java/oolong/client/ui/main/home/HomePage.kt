@@ -312,7 +312,7 @@ private fun ForumItemContent(
                 modifier = Modifier.align(Center),
             ) {
                 Text(
-                    text = "Lv.${item.level}",
+                    text = "Lv ${item.level}",
                     color = ExtendedTheme.colors.onChip,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -478,9 +478,10 @@ fun HomePage(
     ConfirmDialog(
         dialogState = confirmUnfollowDialog,
         onConfirm = { unfollowForum?.let(viewModel::unfollow) },
-    ) {
-        Text(text = stringResource(id = R.string.title_dialog_unfollow_forum, unfollowForum?.name.orEmpty()))
-    }
+        confirmText = stringResource(id = R.string.button_unfollow),
+        destructive = true,
+        title = { Text(text = stringResource(id = R.string.title_dialog_unfollow_forum, unfollowForum?.name.orEmpty())) },
+    )
 
     // Where the signing shows, it needn't say it began
     LifecycleResumeEffect(Unit) {
@@ -538,7 +539,8 @@ fun HomeScreen(
     onRecentForumsGuideShown: () -> Unit = {},
 ) {
     // Forum names don't fit two to a row once text is larger than the bars allow
-    val single = listSingle || LocalTextScale.current > TextScale.ChromeMax
+    val largeText = LocalTextScale.current > TextScale.ChromeMax
+    val single = listSingle || largeText
     val gridCells = if (single) GridCells.Fixed(1) else ForumGridCells
     val forums = state.forums
     val pinned = state.pinned
@@ -567,13 +569,17 @@ fun HomeScreen(
             GlassTopBar(
                 title = { GlassTopBarTitle(text = stringResource(id = R.string.title_main)) },
                 actions = {
-                    SignButton(
-                        signing = state.signing,
-                        onClick = { onEvent(HomeEvent.OneKeySign) },
-                        onDoneShown = { onEvent(HomeEvent.SignDoneShown) },
-                    )
+                    // Without a forum followed there is none to sign in to nor to lay out
+                    val hasForums = state.loggedIn && (forums.isNotEmpty() || state.load != LoadStatus.Idle)
+                    if (hasForums || state.signing != null) {
+                        SignButton(
+                            signing = state.signing,
+                            onClick = { onEvent(HomeEvent.OneKeySign) },
+                            onDoneShown = { onEvent(HomeEvent.SignDoneShown) },
+                        )
+                    }
                     // Shows the layout in use, and turns into the other as it switches
-                    ProvideContentColor(color = ExtendedTheme.colors.topBarContent) {
+                    if (hasForums && !largeText) ProvideContentColor(color = ExtendedTheme.colors.topBarContent) {
                         IconButton(onClick = onToggleListSingle) {
                             ToggleIcon(
                                 checked = single,

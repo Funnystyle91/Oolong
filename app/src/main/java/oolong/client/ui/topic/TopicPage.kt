@@ -65,6 +65,7 @@ import oolong.client.arch.Page
 import oolong.client.arch.PagerState
 import oolong.client.arch.query.QueryClient
 import oolong.client.arch.query.pager
+import oolong.client.arch.tellFailedRefresh
 import oolong.client.data.block.BlockRuleSource
 import oolong.client.data.explore.ExploreRepository
 import oolong.client.data.thread.ThreadActions
@@ -155,6 +156,10 @@ class TopicViewModel @AssistedInject constructor(
             threads = threads.mapItems(rules::feedThread),
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, TopicState())
+
+    init {
+        pager.state.tellFailedRefresh(viewModelScope, messages)
+    }
 
     fun refresh() = pager.refresh()
 

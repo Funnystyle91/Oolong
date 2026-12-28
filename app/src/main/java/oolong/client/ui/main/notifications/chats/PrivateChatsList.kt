@@ -82,7 +82,7 @@ fun LazyListScope.privateChats(
     items(chats, key = { "chat_${it.peer.id}" }) { chat ->
         PrivateChatRow(
             chat = chat,
-            menu = { listOf(ContextMenuItem(Symbols.Delete, deleteLabel, onClick = { onDelete(chat) })) },
+            menu = { listOf(ContextMenuItem(Symbols.Delete, deleteLabel, destructive = true, onClick = { onDelete(chat) })) },
             // A conversation with a new message goes up to the top rather than jumping there
             modifier = Modifier.motionItem(this),
         ) {
@@ -100,6 +100,7 @@ fun rememberDeleteChat(onDelete: (PrivateChat) -> Unit): (PrivateChat) -> Unit {
         dialogState = dialog,
         onConfirm = { deleting?.let(onDelete) },
         confirmText = stringResource(R.string.title_delete),
+        destructive = true,
         title = { Text(stringResource(R.string.private_chat_delete_confirm, deleting?.peer?.displayName.orEmpty())) },
     ) {
         Text(stringResource(R.string.private_chat_delete_note))

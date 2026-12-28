@@ -14,7 +14,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import oolong.client.R
 import oolong.client.arch.LoadStatus
+import oolong.client.arch.MessageController
 import oolong.client.data.explore.ExploreRepository
 import oolong.client.model.RankedTopic
 import javax.inject.Inject
@@ -29,6 +31,7 @@ data class HotTopicListState(
 @HiltViewModel
 class HotTopicListViewModel @Inject constructor(
     private val repository: ExploreRepository,
+    private val messages: MessageController,
 ) : ViewModel() {
     private val _state = MutableStateFlow(HotTopicListState())
     val state: StateFlow<HotTopicListState> = _state.asStateFlow()
@@ -48,6 +51,7 @@ class HotTopicListViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
+                if (_state.value.topics.isNotEmpty()) messages.showError(R.string.toast_refresh_failed, e)
                 _state.update { it.copy(load = LoadStatus.Error(e)) }
             }
         }

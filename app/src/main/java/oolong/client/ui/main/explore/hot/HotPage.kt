@@ -54,6 +54,7 @@ import oolong.client.model.TopicRef
 import oolong.client.navigation.ForumKey
 import oolong.client.navigation.HotTopicListKey
 import oolong.client.navigation.LocalNavigator
+import oolong.client.navigation.LoginKey
 import oolong.client.navigation.TopicKey
 import oolong.client.navigation.transition.pageOrigin
 import oolong.client.navigation.transition.rememberPageOrigin
@@ -61,6 +62,7 @@ import oolong.client.ui.components.BlockableContent
 import oolong.client.ui.components.ContentImage
 import oolong.client.ui.components.EmoticonText
 import oolong.client.ui.components.ErrorScreen
+import oolong.client.ui.components.LocalAccount
 import oolong.client.ui.components.rememberReadMark
 import oolong.client.ui.designsystem.Avatar
 import oolong.client.ui.designsystem.Chip
@@ -98,6 +100,7 @@ fun HotPage(
     LaunchedEffect(Unit) { viewModel.open() }
     OnTabReselected("hot") { viewModel.refresh() }
     val navigator = LocalNavigator.current
+    val account = LocalAccount.current
     val state by viewModel.state.collectAsStateWithLifecycle()
     HotScreen(
         state = state,
@@ -108,7 +111,7 @@ fun HotPage(
         onOpenTopics = { navigator.navigate(HotTopicListKey) },
         onOpenTopic = { navigator.navigate(TopicKey(it.id, it.name)) },
         onOpenForum = { navigator.navigate(ForumKey(it.name)) },
-        onFollowForum = viewModel::follow,
+        onFollowForum = { if (account == null) navigator.navigate(LoginKey) else viewModel.follow(it) },
         contentPadding = contentPadding,
     )
 }

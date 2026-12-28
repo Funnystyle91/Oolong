@@ -523,7 +523,7 @@ fun UserScreen(
                                     }
                                     .padding(horizontal = 16.dp, vertical = 16.dp),
                                 userName = shown.nameShow ?: shown.name,
-                                userIntro = shown.intro ?: stringResource(id = R.string.tip_no_intro),
+                                userIntro = shown.intro?.takeIf(String::isNotBlank) ?: stringResource(id = R.string.tip_no_intro),
                                 avatar = StringUtil.getAvatarUrl(shown.portrait),
                             )
                             StatCard(

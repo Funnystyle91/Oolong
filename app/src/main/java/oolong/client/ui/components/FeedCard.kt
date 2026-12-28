@@ -110,6 +110,7 @@ import oolong.client.ui.designsystem.trackCoordinates
 import oolong.client.ui.photoview.LocalPhotoFloors
 import oolong.client.ui.photoview.LocalPhotoViewer
 import oolong.client.ui.photoview.getPhotoViewData
+import oolong.client.ui.videoview.LocalVideoViewer
 import oolong.client.ui.videoview.VideoCover
 import oolong.client.ui.videoview.ViewerVideo
 import oolong.client.util.StringUtil
@@ -503,6 +504,18 @@ private fun ThreadMedia(
     if (hasMedia) {
         Box(modifier = modifier) {
             if (videoInfo != null) {
+                val video = remember(videoInfo, videoAuthor, videoText) {
+                    ViewerVideo(
+                        url = videoInfo.url,
+                        cover = videoInfo.cover,
+                        width = videoInfo.coverWidth,
+                        height = videoInfo.coverHeight,
+                        duration = videoInfo.duration,
+                        author = videoAuthor,
+                        text = videoText,
+                    )
+                }
+                val videoViewer = LocalVideoViewer.current
                 if (hideMedia) {
                     MediaPlaceholder(
                         icon = {
@@ -512,22 +525,12 @@ private fun ThreadMedia(
                             )
                         },
                         text = {
-                            Text(text = stringResource(id = R.string.desc_video))
+                            Text(text = stringResource(id = R.string.video_play))
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { videoViewer?.open(video, null) },
                     )
                 } else {
-                    val video = remember(videoInfo, videoAuthor, videoText) {
-                        ViewerVideo(
-                            url = videoInfo.url,
-                            cover = videoInfo.cover,
-                            width = videoInfo.coverWidth,
-                            height = videoInfo.coverHeight,
-                            duration = videoInfo.duration,
-                            author = videoAuthor,
-                            text = videoText,
-                        )
-                    }
                     VideoCover(video = video, modifier = Modifier.fillMaxWidth(singleMediaFraction))
                 }
             } else if (hasPhoto) {
