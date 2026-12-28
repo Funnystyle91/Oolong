@@ -3,6 +3,9 @@ package oolong.client.ui.videoview
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -49,6 +52,8 @@ import oolong.client.ui.designsystem.rememberCoordinatesRef
 import oolong.client.ui.designsystem.theme.Symbols
 import oolong.client.ui.designsystem.trackCoordinates
 import oolong.core.designsystem.theme.Corners
+import oolong.core.designsystem.theme.PressFeedback
+import oolong.core.designsystem.theme.pressScale
 import kotlin.math.roundToInt
 
 /**
@@ -66,6 +71,7 @@ fun VideoCover(
     val viewer = LocalVideoViewer.current
     val context = LocalContext.current
     val current by rememberUpdatedState(video)
+    val interactions = remember { MutableInteractionSource() }
     val coords = rememberCoordinatesRef()
     val description = stringResource(id = R.string.desc_video)
     DisposableEffect(viewer, video.key) {
@@ -90,17 +96,23 @@ fun VideoCover(
                 layout(w, h) { placeable.placeRelative(0, 0) }
             }
             .trackCoordinates(coords)
+            .pressScale(interactions)
+            .indication(interactions, PressFeedback.overlay(shape))
             .pointerInput(viewer) {
                 if (viewer == null) return@pointerInput
                 detectTapGestures(
-                    onPress = {
+                    onPress = { at ->
                         // A fling that starts on the cover turns into a scroll before this; only
                         // a finger that stays loads ahead. A quick tap loads as it opens
                         val ended = withTimeoutOrNull(PreloadDelay) { tryAwaitRelease() }
+                        if (ended == false) return@detectTapGestures
+                        val press = PressInteraction.Press(at)
+                        interactions.emit(press)
                         if (ended == null) {
                             viewer.preload(current)
                             if (!tryAwaitRelease()) viewer.cancelPreload(current)
                         }
+                        interactions.emit(PressInteraction.Release(press))
                     },
                     onTap = { viewer.open(current, coords.windowRect()) },
                 )

@@ -7,11 +7,17 @@ import android.content.Intent
 import android.net.Uri
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -72,6 +78,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -124,7 +131,9 @@ import oolong.client.ui.designsystem.MediaGlassActions
 import oolong.client.ui.designsystem.MediaGlassIconButton
 import oolong.client.ui.designsystem.MediaGlassPill
 import oolong.client.ui.designsystem.ProvideMediaGlass
+import oolong.client.ui.designsystem.Refocus
 import oolong.client.ui.designsystem.ThresholdHaptics
+import oolong.client.ui.designsystem.WavyLoader
 import oolong.client.ui.designsystem.clickMenu
 import oolong.client.ui.designsystem.rememberHaptics
 import oolong.client.ui.designsystem.theme.Symbols
@@ -207,6 +216,7 @@ internal fun PhotoViewerOverlay(viewer: PhotoViewer, opening: PhotoOpening, orig
 
         val glass = rememberHazeState()
         val view = LocalView.current
+        val feedback = LocalHapticFeedback.current
         val autoMask = rememberAutoMaskFiles()
         val text = remember { PhotoTextState(context, autoMask, scope) }
         val zoomStates = remember { mutableStateMapOf<Int, CoilZoomState>() }
@@ -461,7 +471,7 @@ internal fun PhotoViewerOverlay(viewer: PhotoViewer, opening: PhotoOpening, orig
                             }
                         },
                         handles = if (text.url == picture.originUrl) {
-                            Modifier.selectionHandles(text, display = { zoomState.displayIn(container) }, view = view)
+                            Modifier.selectionHandles(text, display = { zoomState.displayIn(container) }, haptics = feedback)
                         } else Modifier,
                         overlay = {
                             if (text.url == picture.originUrl) {
@@ -502,8 +512,8 @@ internal fun PhotoViewerOverlay(viewer: PhotoViewer, opening: PhotoOpening, orig
         }
 
         val chrome by animateFloatAsState(
-            targetValue = if (phase == Phase.Open && !dragging && !text.active && hidden == null) 1f else 0f,
-            animationSpec = if (phase == Phase.Open && !dragging && hidden == null) Motion.fadeIn() else Motion.fadeOut(),
+            targetValue = if (phase == Phase.Open && !text.active && hidden == null) 1f else 0f,
+            animationSpec = if (phase == Phase.Open && !text.active && hidden == null) Motion.fadeIn() else Motion.fadeOut(),
             label = "chrome",
         )
         val editor = LocalImageEditor.current
@@ -554,7 +564,8 @@ internal fun PhotoViewerOverlay(viewer: PhotoViewer, opening: PhotoOpening, orig
                         if (written) ImageUtil.saveToGallery(context, output)
                     }
                 },
-                modifier = Modifier.graphicsLayer { alpha = chrome },
+                // Dragged, it fades with the picture's distance and comes back as it springs back
+                modifier = Modifier.graphicsLayer { alpha = chrome * dragFade },
             )
         }
         // Always there, so the bar comes and goes in place of the actions rather than popping
@@ -639,12 +650,21 @@ private fun Photo(
             },
         )
         overlay()
-        if (loading && placeholder == null) {
-            val fraction = progress
-            if (fraction != null) {
-                CircularProgressIndicator(progress = fraction, color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(40.dp))
-            } else {
-                CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(40.dp))
+        AnimatedVisibility(
+            visible = loading && placeholder == null,
+            enter = fadeIn(Motion.fadeIn()),
+            exit = fadeOut(Motion.fadeOut()),
+        ) {
+            // Once how much is in is known, the wave gives way to a ring that fills smoothly
+            val filled by animateFloatAsState(progress ?: 0f, Motion.settle(Motion.ProgressThreshold), label = "loaded")
+            var known by remember { mutableStateOf(false) }
+            if (progress != null) known = true
+            Refocus(targetState = known) { ring ->
+                if (ring) {
+                    CircularProgressIndicator(progress = filled, color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(40.dp))
+                } else {
+                    WavyLoader(color = Color.White, modifier = Modifier.size(40.dp))
+                }
             }
         }
     }
@@ -731,13 +751,25 @@ private fun PhotoChrome(
                 .padding(start = 16.dp, end = 16.dp, top = 40.dp, bottom = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (picture.author != null || picture.text != null) {
+            // On to a picture with other words, one fades into the other as their room changes
+            AnimatedContent(
+                targetState = Caption(picture.author, picture.text, floor, hasFloor),
+                transitionSpec = {
+                    fadeIn(Motion.fadeIn()) togetherWith fadeOut(Motion.fadeOut()) using SizeTransform(clip = false) { _, _ -> Motion.settle(IntSize.VisibilityThreshold) }
+                },
+                contentAlignment = Alignment.BottomCenter,
+                label = "caption",
+            ) { said ->
+                if (said.author == null && said.text == null) {
+                    Box(modifier = Modifier.fillMaxWidth())
+                    return@AnimatedContent
+                }
                 // As wide as text is read at most, centred over the actions: in a wide window a
                 // caption held to the left edge sat apart from both the picture and its actions
                 Column(modifier = Modifier.widthIn(max = MaxReadingWidth).fillMaxWidth().padding(bottom = 12.dp)) {
-                    var expanded by remember(picture.picId) { mutableStateOf(false) }
+                    var expanded by remember { mutableStateOf(false) }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        picture.author?.let {
+                        said.author?.let {
                             Text(
                                 text = it,
                                 color = Color.White,
@@ -748,9 +780,9 @@ private fun PhotoChrome(
                                 modifier = Modifier.weight(1f, fill = false),
                             )
                         }
-                        if (hasFloor) FloorLink(floor, onFloor, modifier = Modifier.padding(start = if (picture.author != null) 8.dp else 0.dp))
+                        if (said.hasFloor) FloorLink(said.floor, onFloor, modifier = Modifier.padding(start = if (said.author != null) 8.dp else 0.dp))
                     }
-                    picture.text?.let {
+                    said.text?.let {
                         Text(
                             text = it,
                             color = Color.White.copy(alpha = 0.85f),
@@ -789,6 +821,9 @@ private fun PhotoChrome(
         }
     }
 }
+
+/** What stands over the actions: who posted the picture, what they wrote, and the floor it is on. */
+private data class Caption(val author: String?, val text: String?, val floor: Int?, val hasFloor: Boolean)
 
 @Composable
 private fun PhotoAction(icon: ImageVector, description: String, onClick: () -> Unit) {

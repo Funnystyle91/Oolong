@@ -2,7 +2,13 @@ package oolong.client.ui.editor
 
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,11 +34,13 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.Icon
+import androidx.compose.material.LocalContentColor
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
@@ -40,7 +48,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -84,6 +94,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.withMatrix
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -95,6 +106,8 @@ import oolong.client.ui.designsystem.GlassScaffold
 import oolong.client.ui.designsystem.GlassTopBar
 import oolong.client.ui.designsystem.IconButton
 import oolong.client.ui.designsystem.LocalPressedByGlass
+import oolong.client.ui.designsystem.Refocus
+import oolong.client.ui.designsystem.WavyLoader
 import oolong.client.ui.designsystem.floatingGlass
 import oolong.client.ui.designsystem.mediaChromeColors
 import oolong.client.ui.designsystem.pageScroll
@@ -103,6 +116,7 @@ import oolong.client.ui.designsystem.rememberDialogState
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.LocalExtendedColors
 import oolong.client.ui.designsystem.theme.Symbols
+import oolong.core.designsystem.theme.LocalReduceMotion
 import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.PressFeedback
 import oolong.core.designsystem.theme.SmoothCornerShape
@@ -315,25 +329,39 @@ private fun CancelButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun DoneButton(saving: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun DoneButton(saving: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    // Writing a large picture takes a while; one written at once shows nothing of it
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(saving) {
+        if (saving) delay(LoaderDelayMillis)
+        busy = saving
+    }
     Button(
         onClick = onClick,
-        enabled = !saving,
+        enabled = enabled && !saving,
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
         modifier = modifier,
     ) {
-        Text(text = stringResource(id = R.string.button_finish))
+        Refocus(targetState = busy) {
+            if (it) WavyLoader(color = LocalContentColor.current, modifier = Modifier.size(18.dp)) else Text(text = stringResource(id = R.string.button_finish))
+        }
     }
 }
+
+/** Work shorter than this shows no loader. */
+private const val LoaderDelayMillis = 300L
 
 @Composable
 private fun UndoRedo(state: EditorState, vertical: Boolean = false) {
     val buttons: @Composable () -> Unit = {
-        IconButton(onClick = state::undo, enabled = state.history.canUndo || state.draft != null) {
-            Icon(imageVector = Symbols.Undo, contentDescription = stringResource(id = R.string.editor_undo))
-        }
-        IconButton(onClick = state::redo, enabled = state.history.canRedo) {
-            Icon(imageVector = Symbols.Redo, contentDescription = stringResource(id = R.string.editor_redo))
+        // The capsule answers the press
+        CompositionLocalProvider(LocalPressedByGlass provides true) {
+            IconButton(onClick = state::undo, enabled = state.history.canUndo || state.draft != null) {
+                Icon(imageVector = Symbols.Undo, contentDescription = stringResource(id = R.string.editor_undo))
+            }
+            IconButton(onClick = state::redo, enabled = state.history.canRedo) {
+                Icon(imageVector = Symbols.Redo, contentDescription = stringResource(id = R.string.editor_redo))
+            }
         }
     }
     val glass = Modifier.floatingGlass(SmoothCornerShape.Capsule, barButton = false, pressable = true)
@@ -359,16 +387,15 @@ private fun Picture(state: EditorState, padding: PaddingValues) {
     Box(modifier = Modifier.fillMaxSize()) {
         // The insets around the picture; the options' room already moves with their own motion
         val room = Rect(left + margin, top + margin, right + margin, bottom + margin)
-        // Typing near the bottom, everything rises so the caption stays above the keyboard
-        val lift by animateFloatAsState(
-            targetValue = state.draft?.let { draft ->
-                val below = state.toScreen(state.renderer.captionBounds(draft, state.history.framing).bottomCenter).y +
-                    with(density) { 24.dp.toPx() } - (state.area.bottom + bottom + margin - imeBottom)
-                below.coerceAtLeast(0f)
-            } ?: 0f,
-            animationSpec = Motion.settle(),
-            label = "lift",
-        )
+        // Typing near the bottom, everything rises so the caption stays above the keyboard: with
+        // the keyboard frame by frame, and smoothly as the caption itself takes another line
+        var reach by remember { mutableFloatStateOf(0f) }
+        state.draft?.let { draft ->
+            reach = state.toScreen(state.renderer.captionBounds(draft, state.history.framing).bottomCenter).y +
+                with(density) { 24.dp.toPx() } - (state.area.bottom + bottom + margin)
+        }
+        val shownReach by animateFloatAsState(reach, if (imeBottom == 0) snap() else Motion.settle(), label = "reach")
+        val lift = (shownReach + imeBottom).coerceIn(0f, imeBottom.toFloat())
         val autoMask = rememberAutoMaskFiles()
         val autoMaskDownload by autoMask.download.collectAsState()
         TapToHide(state, autoMask)
@@ -438,9 +465,10 @@ private fun Picture(state: EditorState, padding: PaddingValues) {
         }
         // What is picked up can be taken away, from a button just above it
         val selection = state.selection
-        if (selection != null && state.dragged == null && state.tool != EditorTool.Crop) {
-            DeleteButton(state, selection)
-        }
+        // Kept while the button leaves
+        var last by remember { mutableStateOf(selection) }
+        if (selection != null) last = selection
+        last?.let { DeleteButton(state, it, visible = selection != null && state.dragged == null && state.tool != EditorTool.Crop) }
     }
 }
 
@@ -926,7 +954,8 @@ private fun EditorBottom(state: EditorState) {
 }
 
 @Composable
-private fun DeleteButton(state: EditorState, selection: Edit) {
+private fun DeleteButton(state: EditorState, selection: Edit, visible: Boolean) {
+    val reduced = LocalReduceMotion.current
     val density = LocalDensity.current
     val bounds = state.screenBounds(selection)
     Box(
@@ -941,10 +970,16 @@ private fun DeleteButton(state: EditorState, selection: Edit) {
             }
         },
     ) {
-        Box(modifier = Modifier.floatingGlass(SmoothCornerShape.Capsule, barButton = false, pressable = true)) {
-            CompositionLocalProvider(LocalPressedByGlass provides true) {
-                IconButton(onClick = state::deleteSelection) {
-                    Icon(imageVector = Symbols.Delete, contentDescription = stringResource(id = R.string.editor_delete), tint = ExtendedTheme.colors.text)
+        AnimatedVisibility(
+            visible = visible,
+            enter = if (reduced) fadeIn(Motion.fadeIn()) else fadeIn(Motion.fadeIn()) + scaleIn(Motion.settle(Motion.ProgressThreshold), initialScale = 0.9f),
+            exit = if (reduced) fadeOut(Motion.fadeOut()) else fadeOut(Motion.fadeOut()) + scaleOut(Motion.dismiss(Motion.ProgressThreshold), targetScale = 0.9f),
+        ) {
+            Box(modifier = Modifier.floatingGlass(SmoothCornerShape.Capsule, barButton = false, pressable = true)) {
+                CompositionLocalProvider(LocalPressedByGlass provides true) {
+                    IconButton(onClick = state::deleteSelection) {
+                        Icon(imageVector = Symbols.Delete, contentDescription = stringResource(id = R.string.editor_delete), tint = ExtendedTheme.colors.text)
+                    }
                 }
             }
         }

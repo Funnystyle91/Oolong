@@ -77,7 +77,10 @@ import oolong.client.ui.designsystem.MediaGlassButton
 import oolong.client.ui.designsystem.MediaGlassIconButton
 import oolong.client.ui.designsystem.MediaGlassPill
 import oolong.client.ui.designsystem.ProvideMediaGlass
+import oolong.client.ui.designsystem.Refocus
+import oolong.client.ui.designsystem.ThresholdHaptics
 import oolong.client.ui.designsystem.mediaGlass
+import oolong.client.ui.designsystem.rememberHaptics
 import oolong.client.ui.designsystem.theme.Symbols
 import oolong.client.ui.editor.EditorPlace
 import oolong.client.ui.photoview.flightSpeed
@@ -139,6 +142,9 @@ internal fun PickerViewer(
     /** The drag springing back into place, which a new drag stops. */
     var rebound by remember { mutableStateOf<Job?>(null) }
     var dragging by remember { mutableStateOf(false) }
+    // Felt where letting go starts to close the viewer, and where it stops doing so
+    val haptics = rememberHaptics()
+    val dismissFeel = remember(haptics) { ThresholdHaptics(haptics) }
     val picture = pictures[pagerState.currentPage.coerceIn(0, pictures.lastIndex)]
     val order = state.selected.indexOf(picture.uri).takeIf { it >= 0 }?.plus(1)
     LaunchedEffect(picture.uri) { onPage(picture.uri) }
@@ -217,6 +223,7 @@ internal fun PickerViewer(
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                         if (phase != Phase.Open || !zoomStates[pagerState.currentPage].atRest()) return@awaitEachGesture
+                        dismissFeel.reset()
                         val tracker = VelocityTracker()
                         var total = Offset.Zero
                         // Caught on its way back, the picture stays under the finger from where it is
@@ -226,12 +233,20 @@ internal fun PickerViewer(
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
                             // A second finger is a pinch, for the picture to zoom
-                            if (event.changes.count { it.pressed } > 1) break
+                            if (event.changes.count { it.pressed } > 1) {
+                                if (active) {
+                                    rebound = scope.launch {
+                                        Animatable(drag, Offset.VectorConverter).animateTo(Offset.Zero, Motion.settle()) { drag = value }
+                                        dragging = false
+                                    }
+                                }
+                                break
+                            }
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (!change.pressed) {
                                 if (active) {
                                     val velocity = tracker.calculateVelocity()
-                                    if (drag.y > 96.dp.toPx() || velocity.y > 900.dp.toPx()) {
+                                    if (drag.y > DragDismissDistance.toPx() || velocity.y > 900.dp.toPx()) {
                                         close(Velocity(velocity.x, velocity.y))
                                     } else {
                                         // Back into place at the speed it was let go with
@@ -256,6 +271,7 @@ internal fun PickerViewer(
                             if (active) {
                                 change.consume()
                                 drag += delta
+                                dismissFeel.update(drag.y > DragDismissDistance.toPx())
                                 tracker.addPosition(change.uptimeMillis, change.position)
                             }
                         }
@@ -409,18 +425,21 @@ internal fun PickerViewer(
                     contentPadding = PaddingValues(horizontal = 18.dp),
                     colors = ButtonDefaults.buttonColors(backgroundColor = Color.White, contentColor = Color.Black),
                 ) {
-                    Text(
-                        text = when {
+                    Refocus(
+                        targetState = when {
                             !state.multiple -> stringResource(id = R.string.button_picker_use_this)
                             state.selected.isEmpty() -> stringResource(id = R.string.button_picker_add_this)
                             else -> stringResource(id = R.string.button_picker_add, state.selected.size)
                         },
-                    )
+                    ) { Text(text = it) }
                 }
             }
         }
     }
 }
+
+/** How far down the picture is dragged for letting go to close the viewer. */
+private val DragDismissDistance = 96.dp
 
 /** Whether the picture shows whole and unzoomed, so a drag down may close it. */
 private fun CoilZoomState?.atRest(): Boolean {

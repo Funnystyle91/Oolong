@@ -11,6 +11,7 @@ import android.view.View
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -55,6 +56,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -323,7 +326,7 @@ private const val SweepMillis = 450
  * press before the picture does and takes it only when it is on a handle: the picture still
  * pans, zooms and answers taps and long presses everywhere else.
  */
-internal fun Modifier.selectionHandles(state: PhotoTextState, display: () -> Rect, view: View): Modifier = pointerInput(state) {
+internal fun Modifier.selectionHandles(state: PhotoTextState, display: () -> Rect, haptics: HapticFeedback): Modifier = pointerInput(state) {
     val grab = 28.dp.toPx()
     val aim = 12.dp.toPx()
     awaitEachGesture {
@@ -375,7 +378,7 @@ internal fun Modifier.selectionHandles(state: PhotoTextState, display: () -> Rec
                 val glyph = current.nearestGlyph(x, y) ?: continue
                 val fixed = current.nearestGlyph(fixedAt.x, fixedAt.y) ?: continue
                 if (glyph != lastGlyph) {
-                    if (lastGlyph >= 0) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    if (lastGlyph >= 0) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     lastGlyph = glyph
                 }
                 state.selection = min(fixed, glyph)..max(fixed, glyph)
@@ -408,9 +411,17 @@ internal fun PhotoTextOverlay(state: PhotoTextState, display: () -> Rect, modifi
             pulse.animateTo(RestingLight, Motion.settle())
         }
     }
+    // The loupe comes out from over the finger and goes back there, kept where it was as it goes
+    val loupe = animateFloatAsState(
+        targetValue = if (state.held != null) 1f else 0f,
+        animationSpec = if (state.held != null) Motion.present(Motion.ProgressThreshold) else Motion.dismiss(Motion.ProgressThreshold),
+        label = "loupe",
+    )
+    var lastFinger by remember { mutableStateOf<Offset?>(null) }
+    LaunchedEffect(state) { snapshotFlow { state.finger }.collect { if (it != null) lastFinger = it } }
     // The lines found light up outward from where it was pressed, as a ripple through the text
     val sweep = remember(state.found) { Animatable(0f) }
-    LaunchedEffect(state.found) { if (state.found.isNotEmpty()) sweep.animateTo(1f, tween(SweepMillis)) }
+    LaunchedEffect(state.found) { if (state.found.isNotEmpty()) sweep.animateTo(1f, if (reduced) Motion.fadeIn() else tween(SweepMillis)) }
     Canvas(modifier = modifier.fillMaxSize()) {
         val picture = state.picture ?: return@Canvas
         val rect = display()
@@ -425,7 +436,7 @@ internal fun PhotoTextOverlay(state: PhotoTextState, display: () -> Rect, modifi
             val r = box(line)
             // Lit once the ripple reaches it, over the last part of its way
             val distance = hypot(line.centerX() - from.x, line.centerY() - from.y) / reach
-            val shown = ((sweep.value * 1.25f - distance) / 0.25f).coerceIn(0f, 1f)
+            val shown = if (reduced) sweep.value else ((sweep.value * 1.25f - distance) / 0.25f).coerceIn(0f, 1f)
             if (shown > 0f) drawRoundRect(Color.White.copy(alpha = lit * shown), r.topLeft, r.size, CornerRadius(r.height * 0.2f))
         }
         val text = state.text ?: return@Canvas
@@ -446,7 +457,7 @@ internal fun PhotoTextOverlay(state: PhotoTextState, display: () -> Rect, modifi
         val last = text.glyphs[picked.last]
         drawHandle(box(RectF(first.left, first.top, first.left, first.bottom)), start = true)
         drawHandle(box(RectF(last.right, last.top, last.right, last.bottom)), start = false)
-        state.finger?.let { drawLoupe(it, picture, rect, state.held != null) }
+        (state.finger ?: lastFinger)?.let { drawLoupe(it, picture, rect, loupe.value, reduced) }
     }
 }
 
@@ -459,11 +470,14 @@ private fun DrawScope.drawHandle(bar: Rect, start: Boolean) {
 }
 
 /** The picture around the finger, bigger, over it, so what is under the finger can be seen. */
-private fun DrawScope.drawLoupe(at: Offset, picture: Bitmap, rect: Rect, shown: Boolean) {
-    if (!shown) return
-    val radius = 52.dp.toPx()
+private fun DrawScope.drawLoupe(at: Offset, picture: Bitmap, rect: Rect, shown: Float, reduced: Boolean) {
+    if (shown <= 0f) return
+    val whole = 52.dp.toPx()
+    // Out of the finger and back into it; with motion reduced only there or not
+    val radius = if (reduced) whole else whole * (0.4f + 0.6f * shown)
     val zoom = 1.8f
-    val centre = Offset(at.x, (at.y - radius - 40.dp.toPx()).coerceAtLeast(radius))
+    val place = Offset(at.x, (at.y - whole - 40.dp.toPx()).coerceAtLeast(whole))
+    val centre = if (reduced) place else at + (place - at) * shown
     val k = rect.width / picture.width
     // The picture's pixels around the finger, a little above it where it aims
     val px = (at.x - rect.left) / k
@@ -516,8 +530,8 @@ internal fun PhotoTextBar(state: PhotoTextState, modifier: Modifier = Modifier) 
     }
     AnimatedVisibility(
         visible = phase != null,
-        enter = if (LocalReduceMotion.current) fadeIn(Motion.fadeIn()) else fadeIn(Motion.fadeIn()) + scaleIn(Motion.settle(), initialScale = 0.92f),
-        exit = if (LocalReduceMotion.current) fadeOut(Motion.fadeOut()) else fadeOut(Motion.fadeOut()) + scaleOut(Motion.settle(), targetScale = 0.92f),
+        enter = if (LocalReduceMotion.current) fadeIn(Motion.fadeIn()) else fadeIn(Motion.fadeIn()) + scaleIn(Motion.settle(Motion.ProgressThreshold), initialScale = 0.92f),
+        exit = if (LocalReduceMotion.current) fadeOut(Motion.fadeOut()) else fadeOut(Motion.fadeOut()) + scaleOut(Motion.dismiss(Motion.ProgressThreshold), targetScale = 0.92f),
         modifier = modifier.navigationBarsPadding().padding(bottom = 24.dp),
     ) {
         // Kept while it leaves, so it fades out as it was
@@ -593,8 +607,8 @@ internal fun SelectionToolbar(state: PhotoTextState, display: () -> Rect, modifi
         }
         AnimatedVisibility(
             visible = state.selection != null && state.held == null,
-            enter = if (LocalReduceMotion.current) fadeIn(Motion.fadeIn()) else fadeIn(Motion.fadeIn()) + scaleIn(Motion.settle(), initialScale = 0.9f),
-            exit = if (LocalReduceMotion.current) fadeOut(Motion.fadeOut()) else fadeOut(Motion.fadeOut()) + scaleOut(Motion.settle(), targetScale = 0.9f),
+            enter = if (LocalReduceMotion.current) fadeIn(Motion.fadeIn()) else fadeIn(Motion.fadeIn()) + scaleIn(Motion.settle(Motion.ProgressThreshold), initialScale = 0.9f),
+            exit = if (LocalReduceMotion.current) fadeOut(Motion.fadeOut()) else fadeOut(Motion.fadeOut()) + scaleOut(Motion.dismiss(Motion.ProgressThreshold), targetScale = 0.9f),
             modifier = Modifier
                 .offset { place.value.round() }
                 .onSizeChanged { size = it },
