@@ -2,8 +2,11 @@ package oolong.client.ui.designsystem
 
 import android.content.Context
 import androidx.annotation.OptIn
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,11 +17,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.CircularProgressIndicator
 import androidx.compose.material.Icon
+import androidx.compose.material.LocalTextStyle
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -52,8 +57,10 @@ import oolong.client.R
 import oolong.client.media.FileUtil
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.Symbols
+import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.PressFeedback
 import oolong.core.designsystem.theme.SmoothCornerShape
+import oolong.core.designsystem.theme.pressScale
 
 /**
  * A voice post: a capsule with a play button and its length, filled a shade darker as far as it
@@ -72,14 +79,20 @@ fun VoicePlayer(
     val colors = ExtendedTheme.colors
     val playing = VoicePlayback.url == url
     val state = if (playing) VoicePlayback.state else VoiceState.Idle
-    val position = if (playing) VoicePlayback.position else 0L
     val length = duration.toLong().takeIf { it > 0 } ?: VoicePlayback.duration.takeIf { playing } ?: 0L
     // Where a drag along the capsule has moved the position to, as a fraction, while dragging
     var dragged by remember { mutableStateOf<Float?>(null) }
-    val played = if (length > 0) (position.toFloat() / length).coerceIn(0f, 1f) else 0f
-    val fraction = dragged ?: played
-    // The gesture outlives this composition; it reads where the voice is now through this
-    val playedNow by rememberUpdatedState(played)
+    // Read as it draws and by the gesture, not here: it moves many times a second
+    val currentLength by rememberUpdatedState(length)
+    val playedNow = remember(url) {
+        {
+            val total = currentLength
+            if (VoicePlayback.url == url && total > 0) (VoicePlayback.position.toFloat() / total).coerceIn(0f, 1f) else 0f
+        }
+    }
+    // Once over, the fill fades from where it was instead of vanishing
+    val lit = animateFloatAsState(if (playing || dragged != null) 1f else 0f, if (playing) Motion.fadeIn() else Motion.fadeOut(), label = "voiceFill")
+    val lastFraction = remember(url) { floatArrayOf(0f) }
 
     // Stops when the voice leaves the screen
     DisposableEffect(url) {
@@ -88,31 +101,39 @@ fun VoicePlayer(
     LaunchedEffect(playing, state) {
         while (playing && state == VoiceState.Playing) {
             VoicePlayback.updatePosition()
-            delay(PositionInterval)
+            delay(positionInterval(currentLength))
         }
     }
 
     val save = stringResource(id = R.string.menu_save_audio)
+    val interactions = remember { MutableInteractionSource() }
+    // The length may only be known once it has loaded
+    val width by animateDpAsState(widthOf(length), Motion.settle(), label = "voiceWidth")
     Box(
         modifier = modifier
+            .pressScale(interactions)
             .longPressMenu(
                 items = { listOf(ContextMenuItem(Symbols.Download, save) { saveVoice(context, url) }) },
                 onClick = { VoicePlayback.toggle(context, url) },
                 indication = PressFeedback.overlay(SmoothCornerShape.Capsule),
+                interactionSource = interactions,
             ),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .width(widthOf(length))
+                .width(width)
                 .height(40.dp)
                 .background(colors.accent.copy(alpha = 0.10f), SmoothCornerShape.Capsule)
                 .drawWithCache {
                     val outline = SmoothCornerShape.Capsule.createOutline(size, layoutDirection, this)
                     val fill = colors.accent.copy(alpha = 0.22f)
                     onDrawBehind {
-                        if (fraction > 0f) {
-                            clipRect(right = size.width * fraction) { drawOutline(outline, fill) }
+                        val now = dragged ?: playedNow()
+                        if (dragged != null || VoicePlayback.url == url) lastFraction[0] = now
+                        val alpha = lit.value
+                        if (alpha > 0f && lastFraction[0] > 0f) {
+                            clipRect(right = size.width * lastFraction[0]) { drawOutline(outline, fill, alpha = alpha) }
                         }
                     }
                 }
@@ -121,7 +142,7 @@ fun VoicePlayer(
                     // By how far the finger moves, not where it lands: a drag that starts on the
                     // play button does not jump to the start
                     detectHorizontalDragGestures(
-                        onDragStart = { dragged = playedNow },
+                        onDragStart = { dragged = playedNow() },
                         onDragEnd = {
                             dragged?.let { VoicePlayback.seek(context, url, (it * length).toLong()) }
                             dragged = null
@@ -129,7 +150,7 @@ fun VoicePlayer(
                         onDragCancel = { dragged = null },
                     ) { change, amount ->
                         change.consume()
-                        dragged = ((dragged ?: playedNow) + amount / size.width).coerceIn(0f, 1f)
+                        dragged = ((dragged ?: playedNow()) + amount / size.width).coerceIn(0f, 1f)
                     }
                 }
                 .padding(start = 6.dp, end = 14.dp),
@@ -138,35 +159,48 @@ fun VoicePlayer(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier.size(28.dp).background(colors.accent, CircleShape),
             ) {
-                when (state) {
-                    VoiceState.Loading -> CircularProgressIndicator(
-                        color = colors.onAccent,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    VoiceState.Playing -> Icon(Symbols.PauseFill, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(18.dp))
-                    VoiceState.Idle -> Icon(Symbols.PlayArrowFill, contentDescription = null, tint = colors.onAccent, modifier = Modifier.size(18.dp))
+                Refocus(targetState = state) { shown ->
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(18.dp)) {
+                        when (shown) {
+                            VoiceState.Loading -> CircularProgressIndicator(
+                                color = colors.onAccent,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            VoiceState.Playing -> Icon(Symbols.PauseFill, contentDescription = null, tint = colors.onAccent)
+                            VoiceState.Idle -> Icon(Symbols.PlayArrowFill, contentDescription = null, tint = colors.onAccent)
+                        }
+                    }
                 }
             }
             Spacer(modifier = Modifier.weight(1f))
+            val time by remember(url, state, length) {
+                derivedStateOf {
+                    val held = dragged
+                    formatTime(
+                        when {
+                            held != null -> (held * length).toLong()
+                            state == VoiceState.Idle -> length
+                            else -> VoicePlayback.position
+                        }
+                    )
+                }
+            }
             Text(
-                text = formatTime(
-                    when {
-                        dragged != null -> (fraction * length).toLong()
-                        state == VoiceState.Idle -> length
-                        else -> position
-                    }
-                ),
+                text = time,
                 color = colors.accent,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
+                // Digits of one width, so the time doesn't shake as it counts
+                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                 maxLines = 1,
             )
         }
     }
 }
 
-private const val PositionInterval = 100L
+/** How often the position is read: often enough that the fill moves by about a pixel, up to every frame. */
+private fun positionInterval(length: Long) = (length / 500).coerceIn(16L, 100L)
 
 /** Longer for longer voices, between a short and a long capsule; a minute or more is the longest. */
 private fun widthOf(length: Long) = (MinWidth.value + (MaxWidth.value - MinWidth.value) * (length / 60_000f).coerceIn(0f, 1f)).dp

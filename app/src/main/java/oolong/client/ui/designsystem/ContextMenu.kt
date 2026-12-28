@@ -62,6 +62,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -445,8 +447,9 @@ private fun ContextMenuOverlay(menus: ContextMenus, request: ContextMenuRequest,
         closingJob = null
         closing = false
         letGo = false
+        launch { lift.animateTo(1f, if (reduced) Motion.fadeIn() else Motion.morph(Motion.ProgressThreshold)) }
         launch { move.animateTo(1f, MoveSpring) }
-        grow.animateTo(1f, Motion.morph(Motion.ProgressThreshold))
+        grow.animateTo(1f, if (reduced) Motion.fadeIn() else Motion.morph(Motion.ProgressThreshold))
     }
 
     // Opening a page out of the preview: it becomes the page, so the rest fades away around it,
@@ -495,12 +498,12 @@ private fun ContextMenuOverlay(menus: ContextMenus, request: ContextMenuRequest,
         opened = index
         scope.launch {
             if (!again) sub.snapTo(0f)
-            sub.animateTo(1f, Motion.morph(Motion.ProgressThreshold))
+            sub.animateTo(1f, if (reduced) Motion.fadeIn() else Motion.morph(Motion.ProgressThreshold))
         }
     }
     fun foldChildren() {
         scope.launch {
-            sub.animateTo(0f, Motion.dismiss(Motion.ProgressThreshold))
+            sub.animateTo(0f, if (reduced) Motion.fadeOut() else Motion.dismiss(Motion.ProgressThreshold))
             opened = null
         }
     }
@@ -524,6 +527,8 @@ private fun ContextMenuOverlay(menus: ContextMenus, request: ContextMenuRequest,
     }
     // A finger pressed on the open menu, as against the one still down from the long press
     var pressedOn by remember { mutableStateOf<Int?>(null) }
+    // The item a mouse is over, lit as well but not felt
+    var pointedAt by remember { mutableStateOf<Int?>(null) }
     val itemsScroll = rememberScrollState()
     val hovered = menus.finger?.let(::itemAt) ?: pressedOn
     LaunchedEffect(hovered) {
@@ -646,6 +651,7 @@ private fun ContextMenuOverlay(menus: ContextMenus, request: ContextMenuRequest,
                         scroll = itemsScroll,
                         at = { position -> itemPlaces.indexOfFirst { it.contains(position) }.takeIf { it >= 0 } },
                         onOver = { pressedOn = it },
+                        onHover = { pointedAt = it },
                         onPick = run,
                     )
                     // Wide enough for the head row's labels, which a narrow menu would cut short
@@ -661,7 +667,7 @@ private fun ContextMenuOverlay(menus: ContextMenus, request: ContextMenuRequest,
                         for (index in 0 until compactCount) {
                             CompactMenuCell(
                                 item = items[index],
-                                highlighted = hovered == index,
+                                highlighted = (hovered ?: pointedAt) == index,
                                 onClick = { run(index) },
                                 modifier = Modifier
                                     .weight(1f)
@@ -682,7 +688,7 @@ private fun ContextMenuOverlay(menus: ContextMenus, request: ContextMenuRequest,
                     }
                     MenuRow(
                         item = item,
-                        highlighted = hovered == index,
+                        highlighted = (hovered ?: pointedAt) == index,
                         onClick = { run(index) },
                         modifier = Modifier
                             .onGloballyPositioned { row ->
@@ -913,14 +919,28 @@ private fun ContextMenuOverlay(menus: ContextMenus, request: ContextMenuRequest,
 /**
  * Picking an item by pressing anywhere on a menu: the item under the finger lights up while it
  * slides, and the one under it when it lifts runs, as a long press that slid onto the menu does.
- * A press that scrolled the menu picks nothing. [at] finds the item at a point of this layout.
+ * A press that scrolled the menu picks nothing. [at] finds the item at a point of this layout;
+ * [onHover] is told the one a mouse is over.
  */
 @Composable
-private fun Modifier.slideToPick(scroll: ScrollState, at: (Offset) -> Int?, onOver: (Int?) -> Unit, onPick: (Int) -> Unit): Modifier {
+private fun Modifier.slideToPick(scroll: ScrollState, at: (Offset) -> Int?, onOver: (Int?) -> Unit, onHover: (Int?) -> Unit, onPick: (Int) -> Unit): Modifier {
     val currentAt by rememberUpdatedState(at)
     val currentOver by rememberUpdatedState(onOver)
     val currentPick by rememberUpdatedState(onPick)
+    val currentHover by rememberUpdatedState(onHover)
     return pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent()
+                val pointer = event.changes.firstOrNull() ?: continue
+                when (event.type) {
+                    PointerEventType.Exit -> currentHover(null)
+                    PointerEventType.Enter, PointerEventType.Move ->
+                        currentHover(if (pointer.type == PointerType.Mouse && !pointer.pressed) currentAt(pointer.position) else null)
+                }
+            }
+        }
+    }.pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val scrolled = scroll.value
@@ -1050,6 +1070,9 @@ private fun ChildMenu(
     modifier: Modifier = Modifier,
 ) {
     val colors = ExtendedTheme.colors
+    // With motion reduced the children fade in where they end up, rather than unfolding
+    val reduced = LocalReduceMotion.current
+    val spread: () -> Float = { if (reduced) 1f else progress() }
     val insets = WindowInsets.safeDrawing
     val children = item.children.orEmpty()
     val haptic = LocalHapticFeedback.current
@@ -1057,6 +1080,7 @@ private fun ChildMenu(
     val places = remember { mutableStateListOf(*Array(children.size + 1) { Rect.Zero }) }
     var column by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var pressedOn by remember { mutableStateOf<Int?>(null) }
+    var pointedAt by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(pressedOn) {
         if (pressedOn != null) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
@@ -1070,14 +1094,16 @@ private fun ChildMenu(
     // All the room the glass takes on its way, where it is laid out
     var area by remember { mutableStateOf(Rect.Zero) }
     Layout(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .graphicsLayer { if (reduced) alpha = progress().coerceIn(0f, 1f) },
         content = {
             Box(
                 modifier = Modifier
                     .graphicsLayer {
                         shape = RectClip(now.left - area.left, now.top - area.top, now.width, now.height, corner)
                         clip = true
-                        shadowElevation = (if (colors.isNightMode) 32.dp else 24.dp).toPx() * progress().coerceIn(0f, 1f)
+                        shadowElevation = (if (colors.isNightMode) 32.dp else 24.dp).toPx() * spread().coerceIn(0f, 1f)
                         ambientShadowColor = MenuShadow
                         spotShadowColor = MenuShadow
                     }
@@ -1094,7 +1120,7 @@ private fun ChildMenu(
                     .graphicsLayer {
                         // At their own size throughout: the head starts exactly on the row it
                         // came from and the glass unfolds from that row to show the rest
-                        val p = progress()
+                        val p = spread()
                         val head = ChildPadding.toPx()
                         translationX = lerp(from.left - final.left, 0f, p)
                         translationY = lerp(from.top - head - final.top, 0f, p)
@@ -1112,6 +1138,7 @@ private fun ChildMenu(
                         scroll = scroll,
                         at = { position -> places.indexOfFirst { it.contains(position) }.takeIf { it >= 0 } },
                         onOver = { pressedOn = it },
+                        onHover = { pointedAt = it },
                         onPick = pick,
                     )
                     .widthIn(min = MenuMinWidth, max = MenuMaxWidth + ChildWiden * 2)
@@ -1121,23 +1148,22 @@ private fun ChildMenu(
             ) {
                 MenuRow(
                     item = item,
-                    highlighted = pressedOn == 0,
+                    highlighted = (pressedOn ?: pointedAt) == 0,
                     onClick = onFold,
                     // The row's › stays where it was and turns down as the head widens
                     arrow = {
-                        val p = progress()
+                        val p = spread()
                         translationX = lerp(from.width - final.width, 0f, p)
                         rotationZ = 90f * p
                     },
                     modifier = Modifier.place(0),
                 )
-                // The rest comes out of a blur as the glass reaches it; with motion reduced it only fades
-                val childBlurs = !LocalReduceMotion.current
+                // The rest comes out of a blur as the glass reaches it
                 Column(
                     modifier = Modifier.graphicsLayer {
-                        val p = progress()
+                        val p = spread()
                         alpha = ((p - 0.1f) / 0.4f).coerceIn(0f, 1f)
-                        val blur = if (childBlurs) IconBlur.toPx() * (1f - ((p - 0.25f) / 0.5f).coerceIn(0f, 1f)) else 0f
+                        val blur = IconBlur.toPx() * (1f - ((p - 0.25f) / 0.5f).coerceIn(0f, 1f))
                         renderEffect = blurEffect(blur)
                     },
                 ) {
@@ -1148,7 +1174,7 @@ private fun ChildMenu(
                         }
                         MenuRow(
                             item = child,
-                            highlighted = pressedOn == index + 1,
+                            highlighted = (pressedOn ?: pointedAt) == index + 1,
                             onClick = { onPick(child) },
                             modifier = Modifier.place(index + 1),
                         )
@@ -1170,7 +1196,7 @@ private fun ChildMenu(
         val left = (menu.center.x - width / 2).coerceIn(margin, (constraints.maxWidth - width - margin).coerceAtLeast(margin))
         val y = (from.top - ChildPadding.toPx()).coerceIn(top, (bottom - height).coerceAtLeast(top))
         final = Rect(Offset(left, y), Size(width, height))
-        val p = progress()
+        val p = spread()
         now = Rect(
             lerp(from.left, final.left, p),
             lerp(from.top, final.top, p),

@@ -1,6 +1,6 @@
 package oolong.client.ui.designsystem.picker
 
-import androidx.compose.foundation.background
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,8 +11,11 @@ import androidx.compose.material.Icon
 import androidx.compose.material.LocalContentAlpha
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -22,8 +25,10 @@ import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentMapOf
 import oolong.client.R
 import oolong.client.ui.components.TextWithMinWidth
+import oolong.client.ui.designsystem.ChoiceMark
 import oolong.client.ui.designsystem.ProvideContentColor
 import oolong.client.ui.designsystem.theme.Symbols
+import oolong.core.designsystem.theme.Motion
 
 @Composable
 fun <ItemValue> ListSinglePicker(
@@ -47,13 +52,11 @@ fun <ItemValue> ListSinglePicker(
     Column(modifier = modifier) {
         repeat(itemTitles.size) {
             val selected = it == selectedPosition
+            val chosen by animateFloatAsState(if (selected) 1f else 0f, if (selected) Motion.fadeIn() else Motion.fadeOut(), label = "chosen")
+            val selectedColor = colors.selectedItemColor(enabled = enabled).value
             Row(
                 modifier = Modifier
-                    .background(
-                        color = colors.selectedItemColor(enabled = enabled).value.copy(
-                            alpha = if (selectedPosition == it) 0.1f else 0f
-                        )
-                    )
+                    .drawBehind { drawRect(selectedColor, alpha = 0.1f * chosen) }
                     .clickable(enabled = enabled) {
                         onItemSelected(
                             it,
@@ -68,9 +71,7 @@ fun <ItemValue> ListSinglePicker(
             ) {
                 itemIcons[itemValues[it]]?.invoke()
                 ProvideContentColor(
-                    color = if (selected) colors.selectedItemColor(enabled).value else colors.itemColor(
-                        enabled
-                    ).value
+                    color = lerp(colors.itemColor(enabled).value, selectedColor, chosen)
                 ) {
                     CompositionLocalProvider(LocalContentAlpha provides 1f) {
                         TextWithMinWidth(
@@ -80,9 +81,9 @@ fun <ItemValue> ListSinglePicker(
                             fontWeight = FontWeight.Bold,
                             minLength = itemTitleMaxWidth
                         )
-                        if (selectedPosition == it) {
-                            Box(modifier = Modifier.align(Alignment.CenterVertically)) {
-                                ProvideContentColor(color = colors.selectedItemColor(enabled = enabled).value) {
+                        ChoiceMark(selected, modifier = Modifier.align(Alignment.CenterVertically)) {
+                            Box {
+                                ProvideContentColor(color = selectedColor) {
                                     selectedIndicator()
                                 }
                             }

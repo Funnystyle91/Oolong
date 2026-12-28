@@ -11,6 +11,7 @@ import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -33,37 +34,48 @@ private val LocalThemeFades = compositionLocalOf { false }
  * picture of the window as it was, system bars' backgrounds included, which then fades away
  * (design-system.md §7.2), rather than every colour flipping in one frame. The old colours stay
  * until the picture is taken. Taking it needs Android 8; before, and in a theme inside another,
- * the colours change at once.
+ * the colours change at once, unless it is [nested] on purpose, for colours of its own.
  */
 @Composable
-internal fun <T> ThemeChangeFade(target: T, content: @Composable (shown: T) -> Unit) {
+internal fun <T> ThemeChangeFade(target: T, nested: Boolean = false, content: @Composable (shown: T) -> Unit) {
     val outer = LocalThemeFades.current
     val window = LocalContext.current.findActivity()?.window
-    if (outer || window == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+    if ((outer && !nested) || window == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
         content(target)
         return
     }
     val resources = LocalContext.current.resources
     var shown by remember { mutableStateOf(target) }
+    // The picture fading now; kept while another change takes its own, which then has it in it
+    val over = remember { arrayOfNulls<BitmapDrawable>(1) }
+    DisposableEffect(window) {
+        onDispose {
+            over[0]?.let(window.decorView.overlay::remove)
+            over[0] = null
+        }
+    }
     LaunchedEffect(target) {
         if (target == shown) return@LaunchedEffect
         val decor = window.decorView
         val taken = if (decor.width > 0 && decor.height > 0) capture(window, decor.width, decor.height) else null
         shown = target
-        if (taken == null) return@LaunchedEffect
+        if (taken == null) {
+            over[0]?.let(decor.overlay::remove)
+            over[0] = null
+            return@LaunchedEffect
+        }
         // Over the whole window, above everything in it, as a drawable on its overlay
         val picture = BitmapDrawable(resources, taken).apply { setBounds(0, 0, decor.width, decor.height) }
         decor.overlay.add(picture)
-        try {
-            // The new colours draw once under the picture before it starts to go
-            withFrameNanos {}
-            Animatable(1f, Motion.ProgressThreshold).animateTo(0f, Motion.settle(Motion.ProgressThreshold)) {
-                picture.alpha = (value.coerceIn(0f, 1f) * 255).roundToInt()
-            }
-        } finally {
-            decor.overlay.remove(picture)
-            taken.recycle()
+        over[0]?.let(decor.overlay::remove)
+        over[0] = picture
+        // The new colours draw once under the picture before it starts to go
+        withFrameNanos {}
+        Animatable(1f, Motion.ProgressThreshold).animateTo(0f, Motion.settle(Motion.ProgressThreshold)) {
+            picture.alpha = (value.coerceIn(0f, 1f) * 255).roundToInt()
         }
+        decor.overlay.remove(picture)
+        over[0] = null
     }
     CompositionLocalProvider(LocalThemeFades provides true) { content(shown) }
 }

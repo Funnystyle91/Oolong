@@ -16,6 +16,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.util.fastCoerceIn
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
@@ -74,13 +75,18 @@ class ElasticPress internal constructor(
     private val velocity: Float get() = if (elastic) velocityAnimation.value / velocityScale else 0f
 
     /** How much longer it is drawn along the way it moves, as it moves fast. */
-    val stretchX: Float get() = 1f / (1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f))
+    val stretchX: Float get() = 1f / (1f - (abs(velocity) * 0.75f).fastCoerceIn(0f, 0.2f))
 
     /** How much thinner it is drawn across the way it moves, as it moves fast. */
-    val stretchY: Float get() = 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
+    val stretchY: Float get() = 1f - (abs(velocity) * 0.25f).fastCoerceIn(0f, 0.2f)
+
+    /** The settling under way or waited for, which a new press calls off. */
+    private var releasing: Job? = null
 
     /** Lifts it, as when a finger comes down on it. */
     fun press() {
+        releasing?.cancel()
+        releasing = null
         velocityTracker.resetTracking()
         scope.launch {
             launch { pressAnimation.animateTo(1f, pressSpec) }
@@ -91,7 +97,8 @@ class ElasticPress internal constructor(
 
     /** Lets it settle, once it has nearly reached where it is going. */
     fun release() {
-        scope.launch {
+        releasing?.cancel()
+        releasing = scope.launch {
             awaitFrame()
             if (value != targetValue) {
                 val near = (valueRange.endInclusive - valueRange.start) * 0.025f
@@ -108,7 +115,11 @@ class ElasticPress internal constructor(
     /** Follows a finger to [value], tracking how fast it goes. */
     fun follow(value: Float) {
         val target = value.coerceIn(valueRange)
-        scope.launch { valueAnimation.animateTo(target, valueSpec) { trackVelocity() } }
+        scope.launch {
+            valueAnimation.animateTo(target, valueSpec) { trackVelocity() }
+            // Caught up with a finger holding still, it is drawn out no longer
+            scope.launch { velocityAnimation.animateTo(0f, velocitySpec) }
+        }
     }
 
     /** Lifts it, carries it to [value] and lets it settle there, as for a tap. */

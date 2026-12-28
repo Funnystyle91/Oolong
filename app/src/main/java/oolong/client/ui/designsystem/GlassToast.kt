@@ -71,9 +71,11 @@ fun GlassToast(
     // showing, a detail coming or going opens or closes in place
     var shownText by remember { mutableStateOf(text) }
     var shownDetail by remember { mutableStateOf(detail) }
+    var shownAction by remember { mutableStateOf(action) }
     if (visible) {
         shownText = text
         shownDetail = detail
+        shownAction = action
     }
     val detailed = shownDetail != null
     val shape = if (detailed) DetailedToastShape else ToastShape
@@ -119,14 +121,15 @@ fun GlassToast(
         }
         // Clear of the text, and tinted as it is coloured: a grey ground under accent text read as
         // two controls in one
-        if (action != null) {
-            Spacer(modifier = Modifier.width(Spacing.md))
-            SecondaryButton(onClick = onAction, color = colors.accent) {
-                Text(text = action, style = TextStyles.label)
+        Refocus(targetState = shownAction, contentAlignment = Alignment.CenterEnd) { label ->
+            if (label != null) {
+                SecondaryButton(onClick = onAction, color = colors.accent, modifier = Modifier.padding(start = Spacing.md)) {
+                    Text(text = label, style = TextStyles.label)
+                }
+            } else {
+                // A message alone sits evenly in its capsule
+                Spacer(modifier = Modifier.width(Spacing.lg - Spacing.xxs))
             }
-        } else {
-            // A message alone sits evenly in its capsule
-            Spacer(modifier = Modifier.width(Spacing.lg - Spacing.xxs))
         }
     }
 }

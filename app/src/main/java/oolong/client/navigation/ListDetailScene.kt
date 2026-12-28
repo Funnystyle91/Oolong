@@ -155,10 +155,12 @@ private fun <T : Any> ListDetailLayout(
             .coerceIn(ListDetailState.MinListWidth, ListDetailState.MaxListWidth)
         val listWidth = state.listWidth.coerceIn(ListDetailState.MinListWidth, maxListWidth)
         val target = if (state.collapsed) 0.dp else listWidth
-        val shown = remember { Animatable(target, Dp.VectorConverter) }
+        // Never past the edge, where the list would go and come again
+        val shown = remember { Animatable(target, Dp.VectorConverter).apply { updateBounds(lowerBound = 0.dp) } }
         var dragging by remember { mutableStateOf(false) }
         LaunchedEffect(target) {
-            if (!dragging) shown.animateTo(target, DividerSpring)
+            // Let go of, the divider goes there by itself, at the speed it was thrown
+            if (!dragging && shown.targetValue != target) shown.animateTo(target, if (target == 0.dp) FoldSpring else DividerSpring)
         }
         val shownWidth = shown.value
 
@@ -218,7 +220,7 @@ private fun <T : Any> ListDetailLayout(
                         val headedTo = released + speed * FlickLookAhead
                         if (headedTo < ListDetailState.CollapseBelow && detail != null) {
                             state.collapsed = true
-                            shown.animateTo(0.dp, DividerSpring, initialVelocity = speed)
+                            shown.animateTo(0.dp, FoldSpring, initialVelocity = speed)
                         } else {
                             val width = released.coerceIn(ListDetailState.MinListWidth, maxListWidth)
                             state.collapsed = false
@@ -371,6 +373,7 @@ private val PaneInsets: WindowInsets
 private val DividerTouchWidth = 16.dp
 private val GripShape = Corners.full
 private val DividerSpring get() = Motion.snap(Dp.VisibilityThreshold)
+private val FoldSpring get() = Motion.dismiss(Dp.VisibilityThreshold)
 
 /** How far ahead, in seconds of its speed, a flicked divider is judged by. */
 private const val FlickLookAhead = 0.15f

@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.Checkbox
 import androidx.compose.material.CheckboxDefaults
-import androidx.compose.material.CircularProgressIndicator
 import androidx.compose.material.Icon
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
@@ -48,11 +47,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.edit
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import oolong.client.R
+import oolong.client.ui.designsystem.dialogs.AnyPopDialog
+import oolong.client.ui.designsystem.dialogs.AnyPopDialogProperties
+import oolong.client.ui.designsystem.dialogs.DirectionState
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.core.designsystem.theme.Corners
 import oolong.core.designsystem.theme.LocalReduceMotion
@@ -153,10 +154,10 @@ fun AppDialogHost() {
             when (dialog) {
                 is AppDialog.Message -> MessageDialog(dialog)
                 is AppDialog.Permission -> PermissionDialog(dialog)
-                AppDialog.Loading -> LoadingDialog()
-                is AppDialog.PermissionTip -> Unit
+                AppDialog.Loading, is AppDialog.PermissionTip -> Unit
             }
         }
+        LoadingDialog(visible = AppDialog.Loading in AppDialogs.shown)
     }
 }
 
@@ -266,16 +267,24 @@ private fun PermissionDialog(dialog: AppDialog.Permission) {
 }
 
 @Composable
-private fun LoadingDialog() {
+private fun LoadingDialog(visible: Boolean) {
+    // Kept until it has left
+    var present by remember { mutableStateOf(false) }
+    if (visible) present = true
+    if (!present) return
     val colors = ExtendedTheme.colors
-    Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)) {
+    AnyPopDialog(
+        onDismiss = { present = false },
+        isActiveClose = !visible,
+        properties = AnyPopDialogProperties(direction = DirectionState.CENTER, dismissOnBackPress = false, dismissOnClickOutside = false),
+    ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .background(colors.sheet, Corners.xl)
                 .padding(horizontal = 24.dp, vertical = 20.dp),
         ) {
-            CircularProgressIndicator(color = colors.accent, strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp))
+            WavyLoader()
             Spacer(modifier = Modifier.width(16.dp))
             Text(text = stringResource(id = R.string.text_loading), color = colors.text, fontSize = 15.sp)
         }

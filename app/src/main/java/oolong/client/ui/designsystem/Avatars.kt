@@ -4,6 +4,7 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -19,6 +20,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,9 +40,11 @@ import coil3.BitmapImage
 import coil3.SingletonImageLoader
 import coil3.asImage
 import coil3.compose.AsyncImage
+import coil3.decode.DataSource
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.google.accompanist.drawablepainter.rememberDrawablePainter
+import kotlinx.coroutines.launch
 import oolong.client.R
 import oolong.client.data.history.Incognito
 import oolong.client.media.ImageUtil
@@ -184,6 +188,9 @@ fun Avatar(
         }
     } else null
     val animatedState = if (shaped) remember(data) { mutableStateOf(false) } else null
+    // One not at hand fades in over the ground, as other pictures do
+    val appear = if (shaped) remember(data) { Animatable(1f) } else null
+    val appearScope = if (shaped) rememberCoroutineScope() else null
     AsyncImage(
         model = model,
         error = placeholder,
@@ -191,6 +198,12 @@ fun Avatar(
             name?.let { ShownPictures[it] = state.result.memoryCacheKey }
             if (shownState != null && animatedState != null) {
                 val image = state.result.image
+                if (shownState.value == null && state.result.dataSource != DataSource.MEMORY_CACHE) {
+                    appearScope?.launch {
+                        appear?.snapTo(0f)
+                        appear?.animateTo(1f, Motion.fadeIn())
+                    }
+                }
                 shownState.value = (image as? BitmapImage)?.bitmap
                 animatedState.value = image !is BitmapImage
             }
@@ -203,7 +216,7 @@ fun Avatar(
         contentDescription = contentDescription,
         contentScale = ContentScale.Crop,
         modifier = if (shownState != null && animatedState != null) {
-            modifier.shapedPicture(shape, ContentScale.Crop, null) { ShapedPicture(shownState.value, animatedState.value, placeholderColor) }
+            modifier.shapedPicture(shape, ContentScale.Crop, null, appear = { appear?.value ?: 1f }) { ShapedPicture(shownState.value, animatedState.value, placeholderColor) }
         } else {
             modifier.clip(shape)
         },

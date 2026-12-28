@@ -63,9 +63,11 @@ import oolong.core.designsystem.theme.SmoothCornerShape
 @Composable
 fun DialogScope.DialogPositiveButton(
     text: String,
+    enabled: Boolean = true,
     onClick: () -> Unit = {}
 ) {
     Button(
+        enabled = enabled,
         onClick = {
             onClick()
             dismiss()

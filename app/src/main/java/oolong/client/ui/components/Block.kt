@@ -4,8 +4,10 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -18,8 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -111,31 +115,57 @@ fun BlockableContent(
     tip: @Composable (reason: String, onShow: () -> Unit) -> Unit = { reason, onShow -> BlockTip(reason, onShow) },
     content: @Composable () -> Unit,
 ) {
-    if (block == null) {
-        content()
-        return
+    var shown by rememberSaveable(block?.rule?.id) { mutableStateOf(false) }
+    val face = when {
+        block == null || shown -> BlockFace.Content
+        block.hidden || hideAll -> BlockFace.Nothing
+        else -> BlockFace.Tip
     }
-    var shown by rememberSaveable(block.rule.id) { mutableStateOf(false) }
-    when {
-        block.hidden || hideAll -> if (shown) content()
-        // Shown on a tap, it opens out of the tip: the space grows as the content condenses into it
-        else -> AnimatedContent(
-            targetState = shown,
+    // The tip fades out still saying why, once the rule is gone
+    val told = remember { arrayOfNulls<BlockVerdict>(1) }
+    if (block != null) told[0] = block
+    // Mounts the transition only once a rule or a tap changes what shows, as most items never do
+    val latch = remember {
+        object {
+            val first = face
+            var changed = false
+        }
+    }
+    if (face != latch.first) latch.changed = true
+    val show: @Composable (BlockFace) -> Unit = { now ->
+        when (now) {
+            BlockFace.Content -> content()
+            BlockFace.Tip -> told[0]?.let { Box(modifier = modifier) { tip(blockReason(it.rule)) { shown = true } } }
+            BlockFace.Nothing -> Unit
+        }
+    }
+    if (!latch.changed) {
+        show(face)
+    } else {
+        // The first frame still lays out what was there, whose size the change starts from
+        val state = remember { MutableTransitionState(latch.first) }
+        var laidOut by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { laidOut = true }
+        if (laidOut) state.targetState = face
+        // Shown on a tap, it opens out of the tip: the space grows as the content condenses into it;
+        // blocked while on screen, it folds into the tip, or away
+        rememberTransition(state, label = "blocked").AnimatedContent(
             transitionSpec = {
                 EnterTransition.None togetherWith fadeOut(Motion.fadeOut()) using
                     SizeTransform(clip = true) { _, _ -> Motion.settle(IntSize.VisibilityThreshold) }
             },
             contentAlignment = Alignment.TopStart,
-            label = "blocked",
         ) { now ->
             val focus = transition.animateFloat(transitionSpec = { Motion.settle(Motion.ProgressThreshold) }, label = "blockedFocus") {
                 if (it == EnterExitState.PreEnter) 0f else 1f
             }
             Box(modifier = Modifier.condense({ focus.value }, blur = RevealBlur, scale = 0.98f, fadeFaster = 2.5f)) {
-                if (now) content() else Box(modifier = modifier) { tip(blockReason(block.rule)) { shown = true } }
+                show(now)
             }
         }
     }
 }
+
+private enum class BlockFace { Content, Tip, Nothing }
 
 private val RevealBlur = 6.dp

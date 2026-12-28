@@ -5,7 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -89,14 +88,17 @@ private class FormSheetScene<T : Any>(
     /** In once composed, out once the entry leaves the back stack, before it is let go. */
     private val shown = MutableTransitionState(false)
 
+    /** Gone or going: composed once more before it is let go, it stays away. */
+    private var closing = false
+
     override val content: @Composable () -> Unit = {
-        SideEffect { if (!shown.targetState && !shown.currentState) shown.targetState = true }
+        SideEffect { if (!closing && !shown.targetState && !shown.currentState) shown.targetState = true }
         // NavDisplay's own handler would pop everything above the page under the sheet. The page
         // goes first: its own handler, as a web page's going back, is composed later and wins
         BackHandler(onBack = onBack)
         val transition = rememberTransition(shown, label = "FormSheet")
         val dim by transition.animateFloat(
-            transitionSpec = { tween(if (targetState) ScrimInMillis else ScrimOutMillis) },
+            transitionSpec = { if (targetState) Motion.fadeIn() else Motion.fadeOut() },
             label = "dim",
         ) { if (it) 1f else 0f }
         val scrim = ExtendedTheme.colors.scrim
@@ -113,8 +115,8 @@ private class FormSheetScene<T : Any>(
             val reduced = LocalReduceMotion.current
             AnimatedVisibility(
                 visibleState = shown,
-                enter = if (reduced) fadeIn(Motion.fadeIn()) else fadeIn(Motion.fadeIn()) + scaleIn(Motion.morph(), initialScale = 0.9f),
-                exit = if (reduced) fadeOut(Motion.fadeOut()) else fadeOut(Motion.fadeOut()) + scaleOut(Motion.dismiss(), targetScale = 0.94f),
+                enter = if (reduced) fadeIn(Motion.fadeIn()) else fadeIn(Motion.fadeIn()) + scaleIn(Motion.morph(Motion.ProgressThreshold), initialScale = 0.9f),
+                exit = if (reduced) fadeOut(Motion.fadeOut()) else fadeOut(Motion.fadeOut()) + scaleOut(Motion.dismiss(Motion.ProgressThreshold), targetScale = 0.94f),
             ) {
                 BoxWithConstraints(modifier = Modifier.padding(SheetMargin)) {
                     val size = DpSize(min(maxWidth, SheetWidth), min(maxHeight, SheetHeight))
@@ -145,14 +147,13 @@ private class FormSheetScene<T : Any>(
     override fun hashCode(): Int = 31 * key.hashCode() + previousEntries.hashCode()
 
     override suspend fun onRemove() {
+        closing = true
         shown.targetState = false
         withTimeoutOrNull(HideTimeoutMillis) { snapshotFlow { shown.isIdle }.first { it } }
     }
 
     private companion object {
         const val HideTimeoutMillis = 1_000L
-        const val ScrimInMillis = 150
-        const val ScrimOutMillis = 120
     }
 }
 

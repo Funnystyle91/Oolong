@@ -85,6 +85,8 @@ fun Slider(
         label = "held",
     )
 
+    val usable = animateFloatAsState(if (enabled) 1f else DisabledAlpha, Motion.settle(), label = "sliderUsable")
+
     val haptics = LocalHapticFeedback.current
     val currentOnValueChange by rememberUpdatedState(onValueChange)
     val currentOnValueChangeFinished by rememberUpdatedState(onValueChangeFinished)
@@ -147,7 +149,7 @@ fun Slider(
                     true
                 }
             }
-            .graphicsLayer { alpha = if (enabled) 1f else DisabledAlpha },
+            .graphicsLayer { alpha = usable.value },
         contentAlignment = Alignment.CenterStart,
     ) {
         val density = LocalDensity.current

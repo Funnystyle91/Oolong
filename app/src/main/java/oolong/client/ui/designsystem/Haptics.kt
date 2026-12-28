@@ -5,7 +5,9 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -33,6 +35,20 @@ fun rememberHaptics(): Haptics {
     val view = LocalView.current
     val feedback = LocalHapticFeedback.current
     return remember(view, feedback) { Haptics(view, feedback) }
+}
+
+/** [onToggle] with the feedback of turning something on or off, as a like or a switch, from what [checked] is now. */
+@Composable
+fun rememberToggle(checked: Boolean, onToggle: () -> Unit): () -> Unit {
+    val feedback = LocalHapticFeedback.current
+    val on by rememberUpdatedState(checked)
+    val toggle by rememberUpdatedState(onToggle)
+    return remember(feedback) {
+        {
+            feedback.performHapticFeedback(if (on) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+            toggle()
+        }
+    }
 }
 
 /**

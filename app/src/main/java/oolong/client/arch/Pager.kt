@@ -11,9 +11,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -47,9 +49,20 @@ data class PagerState<T>(
     val hasPrevious: Boolean = false,
     /** Whether a first page has come, so a list idle and empty is empty rather than not loaded yet. */
     val loaded: Boolean = false,
+    /** Whether the items are of the list this one takes the place of, shown until its own come; see [holding]. */
+    val held: Boolean = false,
 ) {
     /** Whether the list waits for its first page: loading it, or not started. */
     val waiting: Boolean get() = refresh == LoadStatus.Loading || (refresh == LoadStatus.Idle && !loaded)
+}
+
+/** Keeps showing [before], the list this one takes the place of, until its first page comes or fails to. */
+fun <T> Flow<PagerState<T>>.holding(before: PagerState<T>): Flow<PagerState<T>> = map { state ->
+    if (state.waiting && state.items.isEmpty() && before.items.isNotEmpty()) {
+        before.copy(refresh = LoadStatus.Loading, append = LoadStatus.Idle, prepend = LoadStatus.Idle, held = true)
+    } else {
+        state
+    }
 }
 
 /** What a [Pager] is loading a page for, told to its load. */

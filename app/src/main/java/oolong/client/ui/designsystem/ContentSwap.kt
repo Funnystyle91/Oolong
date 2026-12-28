@@ -3,13 +3,22 @@ package oolong.client.ui.designsystem
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import oolong.core.designsystem.theme.Motion
 
@@ -53,6 +62,33 @@ fun <T> ContentSwap(
             contentAlignment = contentAlignment,
         ) {
             content(shown)
+        }
+    }
+}
+
+/**
+ * [ContentSwap] for content laid out as what it replaces is, bars and all, as a page is over its
+ * placeholders: one fades into the other where they are, so what the two share stands still. A
+ * whole page takes long to show for the first time, so the fade waits until it is there.
+ */
+@Composable
+fun <T> InPlaceSwap(targetState: T, modifier: Modifier = Modifier, content: @Composable (T) -> Unit) {
+    var shown by remember { mutableStateOf(targetState) }
+    val arriving = remember(targetState) { Animatable(if (targetState == shown) 1f else 0f) }
+    LaunchedEffect(targetState) {
+        if (targetState == shown) return@LaunchedEffect
+        withFrameNanos { }
+        withFrameNanos { }
+        arriving.animateTo(1f, Motion.fadeIn())
+        shown = targetState
+    }
+    Box(modifier = modifier) {
+        for (state in if (targetState == shown) listOf(shown) else listOf(shown, targetState)) {
+            key(state) {
+                Box(modifier = Modifier.graphicsLayer { alpha = if (state == targetState) arriving.value else 1f - arriving.value }) {
+                    content(state)
+                }
+            }
         }
     }
 }

@@ -58,6 +58,9 @@ object PressFeedback {
      * some GPUs leave jagged where the shape is a path.
      */
     fun overlay(shape: Shape): IndicationNodeFactory = PressIndication(shape)
+
+    /** The veil in [shape] under a pointer and the ring from a keyboard only, where something else, as a lens, shows the press. */
+    fun hover(shape: Shape): IndicationNodeFactory = PressIndication(shape, presses = false)
 }
 
 /**
@@ -176,17 +179,18 @@ private val FocusRingWidth = 2.dp
 private const val FocusRingAlpha = 0.6f
 private val FocusRingShape = SmoothCornerShape(Radius.xs)
 
-private class PressIndication(private val shape: Shape?) : IndicationNodeFactory {
-    override fun create(interactionSource: InteractionSource): DelegatableNode = PressNode(interactionSource, shape)
+private class PressIndication(private val shape: Shape?, private val presses: Boolean = true) : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = PressNode(interactionSource, shape, presses)
 
-    override fun equals(other: Any?): Boolean = other is PressIndication && other.shape == shape
+    override fun equals(other: Any?): Boolean = other is PressIndication && other.shape == shape && other.presses == presses
 
-    override fun hashCode(): Int = shape.hashCode()
+    override fun hashCode(): Int = 31 * shape.hashCode() + presses.hashCode()
 }
 
 private class PressNode(
     private val interactionSource: InteractionSource,
     private val shape: Shape?,
+    private val presses: Boolean,
 ) : Modifier.Node(), DrawModifierNode, CompositionLocalConsumerModifierNode {
     /** 0 at rest, 1 fully pressed; allocated lazily on first press. */
     private var progress: Animatable<Float, AnimationVector1D>? = null
@@ -206,6 +210,7 @@ private class PressNode(
             interactionSource.interactions.collect { interaction ->
                 when (interaction) {
                     is PressInteraction.Press -> {
+                        if (!presses) return@collect
                         releasing?.cancel()
                         val anim = progress ?: Animatable(0f, visibilityThreshold = Motion.ProgressThreshold).also { progress = it }
                         pressing = launch { anim.animateTo(1f, Motion.press()) { invalidateDraw() } }

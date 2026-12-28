@@ -12,7 +12,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateDp
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -21,7 +20,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
@@ -75,10 +74,6 @@ tailrec fun Context.getActivityWindow(): Window? = when (this) {
 
 private const val DefaultDurationMillis: Int = 250
 
-/** The scrim fades with the dialog's opacity, a little longer so the panel leads. */
-private const val ScrimInMillis = 150
-private const val ScrimOutMillis = 120
-
 /** How blurred a dialog's content is as it starts appearing and as it finishes leaving. */
 private val ContentBlur = 12.dp
 
@@ -99,6 +94,10 @@ private fun DialogFullScreen(
         if (isActiveClose) {
             isBackPress = true
             isAnimateLayout = false
+        } else if (isBackPress) {
+            // Asked for again while leaving: it comes back from where it is
+            isBackPress = false
+            isAnimateLayout = true
         }
     }
 
@@ -130,7 +129,7 @@ private fun DialogFullScreen(
                 if (properties.backgroundDimEnabled) {
                     animColor.animateTo(
                         if (isAnimateLayout) scrim else Color.Transparent,
-                        animationSpec = tween(if (isAnimateLayout) ScrimInMillis else ScrimOutMillis),
+                        animationSpec = if (isAnimateLayout) Motion.fadeIn() else Motion.fadeOut(),
                     )
                 }
             }
@@ -177,7 +176,7 @@ private fun DialogFullScreen(
                 Spacer(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(animColor.value)
+                        .drawBehind { drawRect(animColor.value) }
                         .clickOutSideModifier(
                             dismissOnClickOutside = properties.dismissOnClickOutside,
                             onTap = handleBackPress
@@ -195,7 +194,7 @@ private fun DialogFullScreen(
                         DirectionState.LEFT -> fadeIn(Motion.fadeIn()) + slideInHorizontally(animationSpec = Motion.present(), initialOffsetX = { -it })
                         DirectionState.RIGHT -> fadeIn(Motion.fadeIn()) + slideInHorizontally(animationSpec = Motion.present(), initialOffsetX = { it })
                         // A centred dialog condenses where it stands (design-system.md §9.3)
-                        DirectionState.CENTER -> fadeIn(Motion.fadeIn()) + scaleIn(Motion.morph(), initialScale = 0.9f)
+                        DirectionState.CENTER -> fadeIn(Motion.fadeIn()) + scaleIn(Motion.morph(Motion.ProgressThreshold), initialScale = 0.9f)
                         // One at the bottom rises from the bottom edge
                         else -> fadeIn(Motion.fadeIn()) + slideInVertically(Motion.present()) { it * 2 / 5 }
                     },
@@ -203,7 +202,7 @@ private fun DialogFullScreen(
                         DirectionState.TOP -> fadeOut(Motion.fadeOut()) + slideOutVertically(animationSpec = Motion.dismiss(), targetOffsetY = { -it })
                         DirectionState.LEFT -> fadeOut(Motion.fadeOut()) + slideOutHorizontally(animationSpec = Motion.dismiss(), targetOffsetX = { -it })
                         DirectionState.RIGHT -> fadeOut(Motion.fadeOut()) + slideOutHorizontally(animationSpec = Motion.dismiss(), targetOffsetX = { it })
-                        DirectionState.CENTER -> fadeOut(Motion.fadeOut()) + scaleOut(Motion.dismiss(), targetScale = 0.94f)
+                        DirectionState.CENTER -> fadeOut(Motion.fadeOut()) + scaleOut(Motion.dismiss(Motion.ProgressThreshold), targetScale = 0.94f)
                         else -> fadeOut(Motion.fadeOut()) + slideOutVertically(Motion.dismiss()) { it * 2 / 5 }
                     }
                 ) {

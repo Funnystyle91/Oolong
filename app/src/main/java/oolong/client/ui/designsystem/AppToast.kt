@@ -1,9 +1,11 @@
 package oolong.client.ui.designsystem
 
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -18,7 +20,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -33,6 +35,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.withTimeoutOrNull
+import oolong.core.designsystem.theme.Motion
 
 /**
  * The app's short messages, such as "saved" or a failure, shown as one [GlassToast] over every
@@ -134,6 +137,8 @@ object AppToast {
             }
         }
         var toastShown by remember { mutableStateOf(false) }
+        // Showing, it moves with the bar it stands over as pages change; else it is there already
+        val floor = animateIntAsState(floors.highest, if (toastShown) Motion.settle() else snap(), label = "toastFloor")
         val captureGlass = (visible || toastShown) && currentGlassTier() != GlassTier.Solid
         Box(modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier.fillMaxSize().then(if (captureGlass) Modifier.hazeSource(glass, key = AppToastKey) else Modifier)) {
@@ -152,7 +157,7 @@ object AppToast {
                     onShownChanged = { toastShown = it },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = with(LocalDensity.current) { floors.highest.toDp() } + FloorGap),
+                        .offset { IntOffset(0, -floor.value - FloorGap.roundToPx()) },
                 )
             }
         }

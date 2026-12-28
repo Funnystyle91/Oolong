@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -66,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -160,15 +162,17 @@ fun GlassTabRow(
     val scope = rememberCoroutineScope()
     val touchSlop = LocalViewConfiguration.current.touchSlop
     // While the lens has the bubble, it is where the lens is, until the chosen tab catches up
-    val lens = remember { Animatable(0f) }
+    val lens = remember { Animatable(0f, Motion.ProgressThreshold) }
     var lensActive by remember { mutableStateOf(false) }
     var holding by remember { mutableStateOf(false) }
     val held by animateFloatAsState(
         targetValue = if (holding) 1f else 0f,
-        animationSpec = if (holding) Motion.press() else Motion.release(),
+        animationSpec = if (holding) Motion.press(Motion.ProgressThreshold) else Motion.release(Motion.ProgressThreshold),
         label = "tabHeld",
     )
     val position: () -> Float = { if (lensActive) lens.value else chosen() }
+    // Handing the bubble back after a press, which the next press calls off
+    val handingBack = remember { arrayOfNulls<Job>(1) }
     // Outside the gesture, whose scope allows only its own suspending calls
     val letGo: suspend (released: Boolean) -> Unit = { released ->
         if (released) {
@@ -248,6 +252,7 @@ fun GlassTabRow(
                                         val carriesLens = currentOnSelect != null &&
                                             (scroll.maxValue == 0 || index == selectedTabIndexState)
                                         val from = position()
+                                        handingBack[0]?.cancel()
                                         lensActive = true
                                         holding = true
                                         scope.launch {
@@ -257,6 +262,8 @@ fun GlassTabRow(
                                         var released = false
                                         var dragging = false
                                         var last = index
+                                        // The finger's speed when it lifts, which the lens carries on with
+                                        val tracker = VelocityTracker()
                                         while (true) {
                                             val change = awaitPointerEvent(PointerEventPass.Initial).changes
                                                 .firstOrNull { it.id == down.id } ?: break
@@ -264,9 +271,11 @@ fun GlassTabRow(
                                                 released = true
                                                 if (dragging) {
                                                     change.consume()
-                                                    val target = lens.value.roundToInt()
+                                                    // In tabs a second; thrown, it goes on to the tab it was headed for
+                                                    val speed = tracker.calculateVelocity().x / spans.widths[last].coerceAtLeast(1)
+                                                    val target = (lens.value + speed * ThrowLookAhead).roundToInt().coerceIn(spans.starts.indices)
                                                     if (target != selectedTabIndexState) currentOnSelect?.invoke(target)
-                                                    scope.launch { lens.animateTo(target.toFloat(), Motion.snap()) }
+                                                    scope.launch { lens.animateTo(target.toFloat(), Motion.snap(), initialVelocity = speed) }
                                                 }
                                                 break
                                             }
@@ -280,6 +289,7 @@ fun GlassTabRow(
                                             }
                                             if (dragging) {
                                                 change.consume()
+                                                tracker.addPosition(change.uptimeMillis, change.position)
                                                 val x = change.position.x
                                                 scope.launch { lens.snapTo(spans.positionAt(x)) }
                                                 if (spans.positionAt(x).roundToInt() != last) {
@@ -296,7 +306,7 @@ fun GlassTabRow(
                                             }
                                         }
                                         holding = false
-                                        scope.launch { letGo(released) }
+                                        handingBack[0] = scope.launch { letGo(released) }
                                     }
                                 }
                             }
@@ -374,6 +384,9 @@ private val LensScrollStep = 12.dp
 /** How long the lens keeps the bubble after a tap, at most, for the chosen tab to get there. */
 private const val LensHandOverMillis = 800L
 
+/** How far ahead, in seconds of its speed, a thrown lens is taken to land. */
+private const val ThrowLookAhead = 0.1f
+
 /** How much of the bottom bar's emphasis the bubble takes, as the bottom bar's chosen item does. */
 private const val BubbleAlpha = 0.12f
 
@@ -405,7 +418,8 @@ fun GlassTab(
                     selected = selected,
                     interactionSource = interactionSource,
                     indication = when {
-                        lens -> null
+                        // The lens shows the press; a pointer over the tab still says what a click would choose
+                        lens -> PressFeedback.hover(TabCapsule)
                         classic -> PressFeedback.Overlay
                         else -> PressFeedback.overlay(TabCapsule)
                     },

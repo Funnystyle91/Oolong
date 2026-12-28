@@ -13,8 +13,11 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TileMode
@@ -60,20 +63,26 @@ fun <T> Refocus(
     initialHolder.animated = true
     // With motion reduced the two only cross-fade
     val reduced = LocalReduceMotion.current
-    val transitionState = remember { MutableTransitionState(initialHolder.state) }.apply {
-        this.targetState = targetState
-    }
+    // The first frame still lays out the old content, whose size the new one's then eases from
+    var laidOut by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { laidOut = true }
+    val transitionState = remember { MutableTransitionState(initialHolder.state) }
+    if (laidOut) transitionState.targetState = targetState
     val transition = rememberTransition(transitionState, label = "Refocus")
     transition.AnimatedContent(
         modifier = modifier,
         contentAlignment = contentAlignment,
         contentKey = contentKey,
         transitionSpec = {
-            val enter = if (reduced) fadeIn(Motion.fadeIn()) else fadeIn(Motion.fadeIn()) + scaleIn(Motion.settle(), initialScale = 0.92f)
+            val enter = if (reduced) fadeIn(Motion.fadeIn()) else fadeIn(Motion.fadeIn()) + scaleIn(Motion.settle(Motion.ProgressThreshold), initialScale = 0.92f)
             enter togetherWith fadeOut(Motion.fadeOut()) using SizeTransform(clip = false) { _, _ -> Motion.settle() }
         },
     ) { state ->
-        val blur by this.transition.animateFloat(transitionSpec = { Motion.settle() }, label = "RefocusBlur") {
+        // Leaving, it blurs only as long as it is seen
+        val blur by this.transition.animateFloat(
+            transitionSpec = { if (targetState == EnterExitState.PostExit) Motion.fadeOut() else Motion.settle(Motion.ProgressThreshold) },
+            label = "RefocusBlur",
+        ) {
             if (it == EnterExitState.Visible || reduced) 0f else 1f
         }
         Box(modifier = Modifier.blurred({ blur })) { content(state) }

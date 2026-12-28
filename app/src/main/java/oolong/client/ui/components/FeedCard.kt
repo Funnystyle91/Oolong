@@ -102,6 +102,7 @@ import oolong.client.ui.designsystem.placeholder.PlaceholderHighlight
 import oolong.client.ui.designsystem.placeholder.fade
 import oolong.client.ui.designsystem.placeholder.placeholder
 import oolong.client.ui.designsystem.rememberCoordinatesRef
+import oolong.client.ui.designsystem.rememberToggle
 import oolong.client.ui.designsystem.theme.CapTextScale
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.Symbols
@@ -741,7 +742,7 @@ fun ThreadAgreeBtn(
         },
         modifier = modifier,
         color = animatedColor,
-        onClick = onClick
+        onClick = onClick?.let { rememberToggle(hasAgree, it) },
     )
 }
 

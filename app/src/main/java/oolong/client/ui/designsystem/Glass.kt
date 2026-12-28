@@ -433,6 +433,8 @@ internal fun pressedByGlass(): Boolean = LocalBarButtons.current != null || Loca
  *
  * With [touchLight], the glass lights up from under the finger while it is pressed there, and the
  * light follows each press [touchLight] is given, without giving way as a pressed control does.
+ *
+ * Not [answering], as a control that is unavailable for now, presses leave it as it is.
  */
 @Composable
 fun Modifier.floatingGlass(
@@ -443,10 +445,11 @@ fun Modifier.floatingGlass(
     lensTarget: Boolean = false,
     insideLensTarget: Boolean = false,
     touchLight: InteractionSource? = null,
+    answering: Boolean = true,
 ): Modifier = if (lensTarget) {
-    lensTarget().floatingGlassOf(shape, barButton, pressable, alpha, onLensTarget = true, touchLight)
+    lensTarget().floatingGlassOf(shape, barButton, pressable, alpha, onLensTarget = true, touchLight, answering)
 } else {
-    floatingGlassOf(shape, barButton, pressable, alpha, onLensTarget = insideLensTarget, touchLight)
+    floatingGlassOf(shape, barButton, pressable, alpha, onLensTarget = insideLensTarget, touchLight, answering)
 }
 
 @OptIn(ExperimentalHazeApi::class)
@@ -458,8 +461,10 @@ private fun Modifier.floatingGlassOf(
     alpha: Float,
     onLensTarget: Boolean,
     touchLight: InteractionSource?,
+    answering: Boolean,
 ): Modifier {
     val press = rememberGlassPress()
+    press.answering = answering
     // On a classic bar the band is the ground, and what is pressed on it is pressed in
     if (LocalOnClassicBar.current) return if (pressable) pressedIn(press, shape) else this
     if (alpha <= 0f) return this
@@ -655,6 +660,17 @@ fun Modifier.mediaGlass(shape: Shape, pressable: Boolean = false): Modifier {
             interactionSource = if (pressable) press.interactions else null,
             interactionTransformTarget = GlassTransformTarget.MaterialAndContent,
         )
+        .then(if (pressable) Modifier.hoverLight(press, shape, Color.White) else Modifier)
+}
+
+/** The light a pointer over it puts on glass or on what stands in for it, giving way to a press. */
+@Composable
+private fun Modifier.hoverLight(press: GlassPress, shape: Shape, light: Color): Modifier {
+    val hover = rememberGlassHover()
+    return glassHover(hover).drawBehind {
+        val hovered = HoverLight * hover.value * (1f - press.progress.value.coerceIn(0f, 1f))
+        if (hovered > 0f) drawOutline(shape.createOutline(size, layoutDirection, this), light.copy(alpha = hovered))
+    }
 }
 
 /**
@@ -670,8 +686,16 @@ private class GlassPress(private val scope: CoroutineScope) {
     val interactions = MutableInteractionSource()
     private var current: PressInteraction.Press? = null
     private var pressing: Job? = null
+    private var releasing: Job? = null
+
+    /** Whether it answers presses now. */
+    var answering = true
 
     fun down(position: Offset) {
+        if (!answering) return
+        // A quick tap before may still be letting go, and would take this press with it
+        releasing?.cancel()
+        current?.let { interactions.tryEmit(PressInteraction.Release(it)) }
         at = position
         val press = PressInteraction.Press(position)
         current = press
@@ -683,10 +707,13 @@ private class GlassPress(private val scope: CoroutineScope) {
         val press = current ?: return
         current = null
         val job = pressing
-        scope.launch {
-            // A quick tap still shows most of its press
-            withTimeoutOrNull(PressFeedback.MinPressMillis) { job?.join() }
-            interactions.emit(PressInteraction.Release(press))
+        releasing = scope.launch {
+            try {
+                // A quick tap still shows most of its press
+                withTimeoutOrNull(PressFeedback.MinPressMillis) { job?.join() }
+            } finally {
+                interactions.tryEmit(PressInteraction.Release(press))
+            }
             progress.animateTo(0f, Motion.release())
         }
     }
@@ -733,8 +760,11 @@ private fun Modifier.swellUnder(press: GlassPress): Modifier = watchPresses(pres
 fun Modifier.floatingPress(shape: Shape): Modifier {
     val press = rememberGlassPress()
     val veil = ExtendedTheme.colors.text
-    return swellUnder(press).drawWithContent {
+    val hover = rememberGlassHover()
+    return swellUnder(press).glassHover(hover).drawWithContent {
         drawContent()
+        val hovered = HoverLight * hover.value * (1f - press.progress.value.coerceIn(0f, 1f))
+        if (hovered > 0f) drawOutline(shape.createOutline(size, layoutDirection, this), veil.copy(alpha = hovered))
         val alpha = PressVeil * press.progress.value.coerceIn(0f, 1f)
         if (alpha > 0f) drawOutline(shape.createOutline(size, layoutDirection, this), veil.copy(alpha = alpha))
     }
@@ -762,6 +792,7 @@ private fun Modifier.pressedIn(press: GlassPress, shape: Shape): Modifier {
             val alpha = PressVeil * press.progress.value.coerceIn(0f, 1f)
             if (alpha > 0f) drawOutline(shape.createOutline(size, layoutDirection, this), veil.copy(alpha = alpha))
         }
+        .hoverLight(press, shape, veil)
 }
 
 /** How much of the veil a press puts on light glass, besides lighting it. */

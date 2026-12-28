@@ -81,6 +81,7 @@ import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.PressFeedback
 import oolong.core.designsystem.theme.Radius
 import oolong.core.designsystem.theme.SmoothCornerShape
+import oolong.core.designsystem.theme.pressScale
 
 @Composable
 fun QuotePostCard(
@@ -515,10 +516,12 @@ fun SearchBox(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
+                    val press = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
+                            .pressScale(press)
                             .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
+                                interactionSource = press,
                                 indication = PressFeedback.overlay(Corners.full),
                                 role = Role.Button
                             ) { onKeywordChange("") },
@@ -532,10 +535,12 @@ fun SearchBox(
                 }
             }
             AnimatedVisibility(visible = isKeywordNotEmpty && submitButton, enter = ButtonEnter, exit = ButtonExit) {
+                val press = remember { MutableInteractionSource() }
                 Box(
                     modifier = Modifier
+                        .pressScale(press)
                         .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
+                            interactionSource = press,
                             indication = PressFeedback.overlay(Corners.full),
                             role = Role.Button
                         ) { onKeywordSubmit(keyword) },

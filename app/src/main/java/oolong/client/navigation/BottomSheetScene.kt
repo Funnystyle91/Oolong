@@ -1,6 +1,7 @@
 package oolong.client.navigation
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.AnchoredDraggableDefaults
@@ -137,7 +138,7 @@ private class BottomSheetScene<T : Any>(
                 // The spring creeps the last pixels for long after the sheet has gone from sight,
                 // and the sheet covers the page under it, taking its touches, until it is removed
                 val gone = state.anchors.positionOf(SheetValue.Hidden) - with(density) { GoneDistance.toPx() }
-                launch { state.animateTo(SheetValue.Hidden, Motion.settle()) }
+                launch { state.animateTo(SheetValue.Hidden, Motion.dismiss()) }
                 snapshotFlow { state.offset }.first { it >= gone }
             }
             hidden.complete(Unit)
@@ -306,7 +307,15 @@ private class SheetSettler(
                 else -> higher
             }
         }
-        state.animateTo(target, Motion.settle())
+        // On from the finger's speed: the state itself knows none, moved by the list's scrolling
+        state.anchoredDrag(target) { anchors, latest ->
+            val end = anchors.positionOf(latest)
+            if (end.isNaN()) return@anchoredDrag
+            val spec = if (latest == SheetValue.Hidden) Motion.dismiss<Float>() else Motion.settle()
+            animate(state.offset, end, velocity, spec) { value, speed ->
+                dragTo(value.coerceAtLeast(anchors.minPosition()), speed)
+            }
+        }
     }
 }
 
