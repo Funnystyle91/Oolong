@@ -26,7 +26,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import okhttp3.CacheControl
 import okhttp3.Request
@@ -45,8 +48,26 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.time.Duration.Companion.days
 
-/** Where releases are published: each channel's manifest under `update/`, the APKs under `apk/`. Crash reports go to `crash`. */
+/** Where versions are checked: each channel's manifest under `update/`. Crash reports go to `crash`. */
 internal const val UpdateHost = "https://oolong.huanchengfly.top"
+
+/** The fork's releases supply the APK to download, so updates install the customized build. */
+private const val ForkReleasesUrl = "https://api.github.com/repos/Funnystyle91/Oolong/releases"
+
+/** A fork release and its APK asset, as described by GitHub's Releases API. */
+@Serializable
+private data class ForkRelease(
+    @SerialName("tag_name") val tagName: String = "",
+    val assets: List<ForkAsset> = emptyList(),
+)
+
+@Serializable
+private data class ForkAsset(
+    val name: String,
+    @SerialName("browser_download_url") val browserDownloadUrl: String,
+    val size: Long,
+    val digest: String? = null,
+)
 
 /** A release as a channel's manifest describes it. */
 @Serializable
@@ -154,6 +175,7 @@ class UpdateRepository @Inject constructor(
     val installing: StateFlow<Boolean> = _installing.asStateFlow()
 
     private var checkJob: Job? = null
+    private var forkReleasesCache: Pair<Long, List<ForkRelease>>? = null
 
     /**
      * What changed in the version installed, from the release notes it was built with; empty when
@@ -235,15 +257,41 @@ class UpdateRepository @Inject constructor(
         }
     }
 
-    private suspend fun fetchManifest(channel: UpdateChannel): Release = withContext(io) {
+    /**
+     * Versions and notes come from upstream's channel manifest; the APK to download comes from
+     * this fork's matching release, so users update to the customized build instead of upstream's.
+     */
+    private suspend fun fetchManifest(channel: UpdateChannel): Release {
+        val upstream = fetchJson("$UpdateHost/update/${channel.key}.json", Release.serializer())
+        val base = upstream.versionName.substringBefore('+')
+        val releases = fetchForkReleases()
+        val asset = releases.firstNotNullOfOrNull { release ->
+            release.assets.firstOrNull { it.name == "oolong-$base.apk" }
+                ?.takeIf { release.tagName.startsWith("v$base-grip") }
+        } ?: throw IOException("定制版 $base 尚未发布，请稍后再试")
+        val digest = asset.digest?.removePrefix("sha256:")
+            ?: throw IOException("Release 未提供 APK 的 SHA-256")
+        return upstream.copy(url = asset.browserDownloadUrl, size = asset.size, sha256 = digest)
+    }
+
+    /** Fork releases change rarely; a short cache keeps one check from hitting the API twice. */
+    private suspend fun fetchForkReleases(): List<ForkRelease> {
+        val now = System.currentTimeMillis()
+        forkReleasesCache?.takeIf { now - it.first < 60_000 }?.let { return it.second }
+        val releases = fetchJson("$ForkReleasesUrl?per_page=30", ListSerializer(ForkRelease.serializer()))
+        forkReleasesCache = now to releases
+        return releases
+    }
+
+    private suspend fun <T> fetchJson(url: String, serializer: KSerializer<T>): T = withContext(io) {
         val request = Request.Builder()
-            .url("$UpdateHost/update/${channel.key}.json")
+            .url(url)
             // The manifest changes in place: never take it from a cache on the way
             .cacheControl(CacheControl.FORCE_NETWORK)
             .build()
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-            json.decodeFromString<Release>(response.body.string())
+            json.decodeFromString(serializer, response.body.string())
         }
     }
 
