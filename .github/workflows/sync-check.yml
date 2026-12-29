@@ -1,4 +1,4 @@
-name: Sync upstream
+name: Sync upstream release
 
 on:
   schedule:
@@ -22,44 +22,51 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Fetch upstream
+      - name: Fetch upstream releases
         run: |
           git remote add upstream https://github.com/HuanCheng65/Oolong.git
           git fetch --quiet --no-tags upstream main
           git fetch --quiet upstream 'refs/tags/*:refs/tags/upstream/*'
 
-      - name: Check, merge and release
+      - name: Check new release, merge and build
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          UP_HEAD=$(git rev-parse upstream/main)
-          echo "上游 main: ${UP_HEAD:0:8}"
-
-          if git merge-base --is-ancestor "$UP_HEAD" HEAD; then
-            echo "✅ 已同步到上游最新提交，无需更新。" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-
-          if ! git -c user.name='Oolong Sync' -c user.email='sync@local' merge --no-ff --no-edit upstream/main; then
-            {
-              echo "## ⚠️ 上游同步冲突，已暂停更新与编译"
-              echo
-              echo "- 上游提交：${UP_HEAD:0:8}"
-              echo "- 状态：**未推送、未编译**"
-              echo
-              echo "### 冲突文件"
-              git diff --name-only --diff-filter=U | sed 's/^/- /'
-              echo
-              echo "请在 WorkBuddy 中回复「处理冲突并更新」，由助手解决冲突后继续同步与发版。"
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-
-          git push origin HEAD:main
 
           UPSTREAM_TAG=$(git tag -l 'upstream/v[0-9]*' | sed 's|^upstream/||' | sort -V | tail -1)
           [ -z "$UPSTREAM_TAG" ] && { echo "未找到上游版本 tag"; exit 1; }
+          TAG_COMMIT=$(git rev-parse "refs/tags/upstream/${UPSTREAM_TAG}^{commit}")
+          echo "上游最新 Release: $UPSTREAM_TAG (${TAG_COMMIT:0:8})"
+
+          # 只有上游发布新版本才继续；已同步编译过的版本直接跳过
+          EXISTING_FORK_TAGS=$(git tag -l "${UPSTREAM_TAG}-grip*")
+          if [ -n "$EXISTING_FORK_TAGS" ] && git merge-base --is-ancestor "$TAG_COMMIT" HEAD; then
+            echo "✅ 上游版本 $UPSTREAM_TAG 已同步并编译过，无需更新。" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          # 上游该版本尚未合入 fork main 时执行合并；冲突则让 run 失败，触发 GitHub 邮件提醒
+          if ! git merge-base --is-ancestor "$TAG_COMMIT" HEAD; then
+            if ! git -c user.name='Oolong Sync' -c user.email='sync@local' merge --no-ff --no-edit "$TAG_COMMIT"; then
+              {
+                echo "## ⚠️ 同步上游 $UPSTREAM_TAG 时发生文件冲突，已暂停更新与编译"
+                echo
+                echo "- 上游版本：$UPSTREAM_TAG"
+                echo "- 上游提交：${TAG_COMMIT:0:8}"
+                echo "- 状态：**未推送、未编译**"
+                echo
+                echo "### 冲突文件"
+                git diff --name-only --diff-filter=U | sed 's/^/- /'
+                echo
+                echo "请在 WorkBuddy 中回复「处理冲突并更新」，由助手解决冲突后继续同步与发版。"
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 1
+            fi
+            git push origin HEAD:main
+          fi
+
+          # 生成定制版本 tag 并触发 release.yml 编译签名发布
           BASE_TAG="${UPSTREAM_TAG}-grip"
           NEW_TAG="$BASE_TAG"
           N=1
@@ -68,14 +75,14 @@ jobs:
             NEW_TAG="${BASE_TAG}${N}"
           done
 
-          git tag -a "$NEW_TAG" -m "Sync upstream ${UP_HEAD:0:8} + SmartGrip custom build"
+          git tag -a "$NEW_TAG" -m "Sync upstream ${UPSTREAM_TAG} (${TAG_COMMIT:0:8}) + SmartGrip custom build"
           git push origin "$NEW_TAG"
           gh workflow run release.yml --ref main -f tag="$NEW_TAG"
 
           {
-            echo "## ✅ 已同步上游并触发定制构建"
+            echo "## ✅ 上游 $UPSTREAM_TAG 已同步并触发定制构建"
             echo
-            echo "- 上游提交：${UP_HEAD:0:8}"
+            echo "- 上游版本：$UPSTREAM_TAG (${TAG_COMMIT:0:8})"
             echo "- 发布 tag：\`$NEW_TAG\`"
             echo "- Release：https://github.com/Funnystyle91/Oolong/releases/tag/$NEW_TAG"
           } >> "$GITHUB_STEP_SUMMARY"
