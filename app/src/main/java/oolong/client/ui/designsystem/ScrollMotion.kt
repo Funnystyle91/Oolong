@@ -3,6 +3,8 @@ package oolong.client.ui.designsystem
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animate
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -215,6 +217,9 @@ internal class DirectedProgress(
     /** Scroll gone on (negative) or back (positive) since the last flip, in toggle mode. */
     private var run = 0f
 
+    /** The way the last scroll went, for one let go part way. */
+    private var last = 0f
+
     val value: Float get() = if (distance > 0f) offset / distance else 0f
 
     private fun animateTo(target: Float) {
@@ -260,13 +265,30 @@ internal class DirectedProgress(
             if (run < -distance) animateTo(distance) else if (run > distance) animateTo(0f)
         } else {
             animating?.cancel()
+            last = consumed
             offset = (offset - consumed).coerceIn(0f, distance)
         }
     }
 
     fun onScrollEnd() {
         if (!toggle && snapping && offset > 0f && offset < distance) {
-            animateTo(if (offset > distance / 2) distance else 0f)
+            // On the way it was going once a quarter there, rather than back from just short of half
+            val there = offset / distance
+            animateTo(if (there > (if (last < 0f) SnapOn else 1f - SnapOn)) distance else 0f)
         }
     }
+}
+
+/** How far in, as a fraction, a bar let go part way goes on the way it was going. */
+private const val SnapOn = 0.25f
+
+/**
+ * Brings item [index] to the top the way a list let go of settles, when it is the next to come
+ * there, however tall the one before it: so going on from a post to its replies shows where they
+ * are. Further off, or with motion [reduced], it is there at once.
+ */
+suspend fun LazyListState.glideToItem(index: Int, reduced: Boolean) {
+    val before = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index - 1 }
+    if (before != null && !reduced) animateScrollBy((before.offset + before.size).toFloat(), Motion.settle(1f))
+    scrollToItem(index)
 }

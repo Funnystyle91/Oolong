@@ -9,6 +9,8 @@ import oolong.client.media.ImageUtil
 import oolong.client.model.Post
 import oolong.client.model.PostContent
 import oolong.client.model.SubPost
+import oolong.client.model.User
+import oolong.client.model.hasText
 import oolong.client.model.wordText
 import oolong.client.ui.designsystem.ContextMenuItem
 import oolong.client.ui.designsystem.theme.Symbols
@@ -22,7 +24,15 @@ data class PostCardOptions(
     val threadAuthorId: Long,
     val hideBlocked: Boolean = false,
     val hideReply: Boolean = false,
+    /** The signed-in user, who has no use for reporting or blocking themselves; null when signed out. */
+    val viewerId: Long? = null,
+    /** A saved copy: only read, with nothing that would change the thread on the server. */
+    val offline: Boolean = false,
 )
+
+/** Whether the user may delete what [author] wrote: their own, and anyone's in a thread of theirs. */
+internal fun PostCardOptions.canDelete(author: User): Boolean =
+    viewerId != null && !offline && (author.id == viewerId || threadAuthorId == viewerId)
 
 /** The labels of the menus of posts and replies, read where they show. */
 @Immutable
@@ -65,19 +75,20 @@ internal fun postMenuItems(
     labels: PostMenuLabels,
     context: Context,
     post: Post,
-    hideReply: Boolean,
+    options: PostCardOptions,
     isStoreMark: Boolean,
     canStore: Boolean,
     canDelete: Boolean,
     shortcuts: BlockShortcuts?,
     onEvent: (ThreadEvent) -> Unit,
 ): List<ContextMenuItem> = buildList {
-    if (!hideReply) add(ContextMenuItem(Symbols.Reply, labels.reply) { onEvent(ThreadEvent.Reply(post)) })
-    add(ContextMenuItem(Symbols.ContentCopy, labels.copy) { onEvent(ThreadEvent.Copy(post.content)) })
+    val own = post.author.id == options.viewerId
+    if (!options.hideReply) add(ContextMenuItem(Symbols.Reply, labels.reply) { onEvent(ThreadEvent.Reply(post)) })
+    if (post.content.hasText) add(ContextMenuItem(Symbols.ContentCopy, labels.copy) { onEvent(ThreadEvent.Copy(post.content)) })
     // The first floor's is the thread's, in the thread's own menu
     if (post.floor > 1) add(ContextMenuItem(Symbols.Link, labels.copyLink) { onEvent(ThreadEvent.CopyPostLink(post.id)) })
     savePicturesItem(context, labels.savePictures, post.content)?.let { add(it) }
-    if (canStore) {
+    if (canStore && !options.offline) {
         add(
             if (isStoreMark) {
                 ContextMenuItem(Symbols.BookmarkRemove, labels.unstore) { onEvent(ThreadEvent.RemoveStore) }
@@ -86,10 +97,12 @@ internal fun postMenuItems(
             },
         )
     }
-    add(ContextMenuItem(Symbols.Flag, labels.report, startsGroup = true) { onEvent(ThreadEvent.Report(post.id)) })
-    if (canDelete) add(ContextMenuItem(Symbols.Delete, labels.delete) { onEvent(ThreadEvent.DeletePost(post)) })
-    // Blocking from inside a thread leaves its forum out
-    if (shortcuts != null) addAll(blockMenuItems(labels.block, shortcuts, post.author, forum = null, text = post.content.wordText))
+    if (!own) {
+        if (!options.offline) add(ContextMenuItem(Symbols.Flag, labels.report, startsGroup = true) { onEvent(ThreadEvent.Report(post.id)) })
+        // Blocking from inside a thread leaves its forum out
+        if (shortcuts != null) addAll(blockMenuItems(labels.block, shortcuts, post.author, forum = null, text = post.content.wordText))
+    }
+    if (canDelete) add(ContextMenuItem(Symbols.Delete, labels.delete, startsGroup = true, destructive = true) { onEvent(ThreadEvent.DeletePost(post)) })
 }
 
 /** What a long press on a reply inside a post offers. */
@@ -98,14 +111,20 @@ internal fun subPostMenuItems(
     context: Context,
     post: Post,
     subPost: SubPost,
-    hideReply: Boolean,
+    options: PostCardOptions,
     shortcuts: BlockShortcuts?,
     onEvent: (ThreadEvent) -> Unit,
 ): List<ContextMenuItem> = buildList {
-    if (!hideReply) add(ContextMenuItem(Symbols.Reply, labels.replyInside) { onEvent(ThreadEvent.Reply(post, subPost)) })
-    add(ContextMenuItem(Symbols.ContentCopy, labels.copy) { onEvent(ThreadEvent.Copy(subPost.content)) })
+    val own = subPost.author.id == options.viewerId
+    if (!options.hideReply) add(ContextMenuItem(Symbols.Reply, labels.replyInside) { onEvent(ThreadEvent.Reply(post, subPost)) })
+    if (subPost.content.hasText) add(ContextMenuItem(Symbols.ContentCopy, labels.copy) { onEvent(ThreadEvent.Copy(subPost.content)) })
     add(ContextMenuItem(Symbols.Link, labels.copyLink) { onEvent(ThreadEvent.CopyPostLink(post.id, subPost.id)) })
     savePicturesItem(context, labels.savePictures, subPost.content)?.let { add(it) }
-    add(ContextMenuItem(Symbols.Flag, labels.report, startsGroup = true) { onEvent(ThreadEvent.Report(subPost.id)) })
-    if (shortcuts != null) addAll(blockMenuItems(labels.block, shortcuts, subPost.author, forum = null, text = subPost.content.wordText))
+    if (!own) {
+        if (!options.offline) add(ContextMenuItem(Symbols.Flag, labels.report, startsGroup = true) { onEvent(ThreadEvent.Report(subPost.id)) })
+        if (shortcuts != null) addAll(blockMenuItems(labels.block, shortcuts, subPost.author, forum = null, text = subPost.content.wordText))
+    }
+    if (options.canDelete(subPost.author)) {
+        add(ContextMenuItem(Symbols.Delete, labels.delete, startsGroup = true, destructive = true) { onEvent(ThreadEvent.DeleteSubPost(post, subPost)) })
+    }
 }

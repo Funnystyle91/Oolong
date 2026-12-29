@@ -382,9 +382,14 @@ private fun PieceAt(
 @Composable
 private fun Piece(piece: WordPiece, appearDelay: Long, appears: Boolean, modifier: Modifier = Modifier) {
     val colors = ExtendedTheme.colors
+    val reduced = LocalReduceMotion.current
     val appear = remember { Animatable(if (appears) 0f else 1f) }
     LaunchedEffect(Unit) {
         if (!appears) return@LaunchedEffect
+        if (reduced) {
+            appear.animateTo(1f, Motion.fadeIn())
+            return@LaunchedEffect
+        }
         delay(appearDelay)
         appear.animateTo(1f, Motion.morph(Motion.ProgressThreshold))
     }
@@ -403,8 +408,11 @@ private fun Piece(piece: WordPiece, appearDelay: Long, appears: Boolean, modifie
         animationSpec = Motion.snap(),
         label = "piece text",
     )
-    val lift by animateFloatAsState(if (piece.picked) PickedScale else 1f, Motion.snap(), label = "piece lift")
-    val reduced = LocalReduceMotion.current
+    val lift by animateFloatAsState(
+        targetValue = if (piece.picked) PickedScale else 1f,
+        animationSpec = if (piece.picked) Motion.snap(Motion.ProgressThreshold) else Motion.dismiss(Motion.ProgressThreshold),
+        label = "piece lift",
+    )
     Box(
         modifier = modifier
             .graphicsLayer {
@@ -413,7 +421,7 @@ private fun Piece(piece: WordPiece, appearDelay: Long, appears: Boolean, modifie
                 val scale = (if (reduced) 1f else lerp(AppearScale, 1f, a)) * lift
                 scaleX = scale
                 scaleY = scale
-                alpha = (a / 0.3f).coerceIn(0f, 1f)
+                alpha = (if (reduced) a else a / 0.3f).coerceIn(0f, 1f)
                 val blur = if (reduced) 0f else AppearBlur.toPx() * (1f - a).coerceIn(0f, 1f)
                 renderEffect = blurEffect(blur)
             }
@@ -454,7 +462,7 @@ private fun Modifier.slides(container: () -> LayoutCoordinates?, from: Offset?):
             val target = place.value
             if (target.isUnspecified) return@offset IntOffset.Zero
             val animatable = shown.value ?: Animatable(from ?: target, Offset.VectorConverter).also { shown.value = it }
-            if (animatable.targetValue != target) scope.launch { animatable.animateTo(target, Motion.morph(SlideThreshold)) }
+            if (animatable.targetValue != target) scope.launch { animatable.animateTo(target, Motion.settle(SlideThreshold)) }
             (animatable.value - target).round()
         }
 }

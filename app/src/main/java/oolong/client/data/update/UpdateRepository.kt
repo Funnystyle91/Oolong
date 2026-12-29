@@ -17,6 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -213,11 +214,22 @@ class UpdateRepository @Inject constructor(
 
     suspend fun setChannel(channel: UpdateChannel) {
         settings[SettingKeys.UpdateChannel] = channel.key
+        // What the other channel had is no longer what is offered: neither a check still asking it
+        // nor a package from it not yet installed
+        checkJob?.cancelAndJoin()
+        if (_download.value !is UpdateDownload.Running) _download.value = UpdateDownload.Idle
         checkNow()
     }
 
+    /** The version code of the release the user skipped, which the launch hint and the About page leave out. */
+    val skipped: Flow<Int> = settings.flow(Skipped)
+
     suspend fun skip(release: Release) {
         settings[Skipped] = release.versionCode
+    }
+
+    suspend fun unskip() {
+        settings[Skipped] = 0
     }
 
     /** Checks unless a check is running. */

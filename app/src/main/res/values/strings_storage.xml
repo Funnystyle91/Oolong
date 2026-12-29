@@ -3,12 +3,12 @@
     <string name="title_storage">存储空间</string>
     <string name="storage_group_cache">缓存</string>
     <string name="storage_clear_cache">全部清除</string>
+    <string name="storage_clearing">正在清除…</string>
+    <string name="toast_cache_cleared">已清除缓存</string>
     <string name="storage_images">图片</string>
     <string name="storage_videos">视频</string>
     <string name="storage_web">网页</string>
     <string name="storage_temporary">临时文件</string>
-    <string name="storage_clear_cache_confirm">清除全部缓存？</string>
-    <string name="storage_clear_cache_note">清除后将在需要时重新加载。</string>
     <string name="storage_clear_message_pictures_confirm">清除私信图片？</string>
     <string name="storage_clear_message_pictures_note">私信文字会保留。图片在再次查看时重新下载，链接已失效的将无法显示。</string>
     <string name="storage_group_extensions">智能扩展</string>
@@ -19,8 +19,8 @@
     <string name="storage_text_used">用于提取文字、自动打码、点选打码</string>
     <string name="storage_region_used">用于点选打码</string>
     <string name="storage_not_downloaded">未下载</string>
-    <string name="storage_downloading">下载中 %1$d%%</string>
-    <string name="storage_download_failed">下载失败</string>
+    <string name="storage_downloading">正在下载 %1$d%%</string>
+    <string name="storage_download_failed">无法下载</string>
     <string name="storage_download_confirm">下载%1$s？</string>
     <string name="storage_download_note">大小约 %1$s。</string>
     <string name="storage_download">下载</string>

@@ -57,6 +57,21 @@ class HistoryRepositoryTest {
     }
 
     @Test
+    fun `what was deleted is put back as it was, but for what was visited again since`() = runBlocking {
+        visit(1, "一", "甲", "其他")
+        visit(2, "二", "乙", "其他")
+        val shown = repository.threads(limit = 10).first()
+        val deleted = repository.delete(shown.map { it.id })
+        assertEquals(emptyList(), repository.threads(limit = 10).first())
+
+        visit(2, "二，改过标题", "乙", "其他")
+        repository.restore(deleted)
+
+        assertEquals(listOf("二，改过标题", "一"), repository.threads(limit = 10).first().map { it.title })
+        assertEquals(shown.last(), repository.threads(limit = 10).first().last())
+    }
+
+    @Test
     fun `only the current account's visits show`() = runBlocking {
         visit(1, "一号的", "甲", "吧")
         visit(2, "二号的", "甲", "吧", owner = "2")

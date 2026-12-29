@@ -47,15 +47,18 @@ import oolong.client.data.settings.SettingKeys
 import oolong.client.data.settings.Settings
 import oolong.client.model.ForumDetail
 import oolong.client.model.ForumTab
+import oolong.client.ui.components.ErrorScreen
 import oolong.client.ui.components.FeedCardPlaceholder
 import oolong.client.ui.designsystem.ContentSwap
 import oolong.client.ui.designsystem.EndPull
 import oolong.client.ui.designsystem.GlassScaffold
 import oolong.client.ui.designsystem.GlassTopBarRowHeight
+import oolong.client.ui.designsystem.InPlaceSwap
 import oolong.client.ui.designsystem.LocalChromePadding
 import oolong.client.ui.designsystem.LocalPageAccent
 import oolong.client.ui.designsystem.PullRefresh
 import oolong.client.ui.designsystem.SharedHeaderPager
+import oolong.client.ui.designsystem.chromePadding
 import oolong.client.ui.designsystem.onPageAccent
 import oolong.client.ui.designsystem.pageAccentOrPrimary
 import oolong.client.ui.designsystem.pageWash
@@ -64,7 +67,6 @@ import oolong.client.ui.designsystem.rememberPageScrollState
 import oolong.client.ui.designsystem.rememberScrollProgress
 import oolong.client.ui.designsystem.rememberSharedHeaderState
 import oolong.client.ui.designsystem.sharedHeaderPinned
-import oolong.client.ui.designsystem.states.DefaultErrorScreen
 import oolong.client.ui.designsystem.states.StateScreen
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.Symbols
@@ -91,8 +93,8 @@ fun ForumScreen(
     fab: ForumFab = ForumFab.Refresh,
     scaffoldState: ScaffoldState = rememberScaffoldState(),
 ) {
-    // Placeholders give way to the forum by refocusing, laid out as it is
-    ContentSwap(targetState = state.forum == null, modifier = modifier) { loading ->
+    // Placeholders give way to the forum, laid out as it is
+    InPlaceSwap(targetState = state.forum == null, modifier = modifier) { loading ->
         val forum = state.forum
         if (loading || forum == null) {
             ForumLoading(state, onEvent, Modifier)
@@ -155,7 +157,7 @@ private fun ForumContent(
             topBar = {
                 ForumTopBar(
                     onEvent = onEvent,
-                    menu = forumMenu(onEvent, liked = forum.liked),
+                    menu = forumMenu(onEvent, forum, canPost = fab != ForumFab.Post),
                     onPicture = onPicture,
                     title = { ForumBarTitle(forum, onEvent) },
                     hiddenFraction = { away.value },
@@ -239,6 +241,8 @@ private fun ForumContent(
                     PullRefresh(
                         refreshing = refreshing,
                         onRefresh = { onEvent(ForumEvent.Refresh) },
+                        // The floating button refreshes too
+                        revealUnpulled = true,
                         indicatorTop = contentPadding.calculateTopPadding(),
                         endPull = if (currentList.hasMore) EndPull.None else EndPull.Tease,
                         // Comes out over the picture, as the bar's buttons are
@@ -265,7 +269,7 @@ private fun ForumContent(
                         }
                     },
                     errorScreen = {
-                        Box(modifier = Modifier.padding(listPadding)) { DefaultErrorScreen(this@StateScreen) }
+                        Box(modifier = Modifier.chromePadding()) { ErrorScreen(error = (list.refresh as? LoadStatus.Error)?.error) }
                     },
                 ) {
                     // Another order or class loading dims the list it will replace
@@ -303,32 +307,35 @@ private fun ForumLoading(state: ForumState, onEvent: (ForumEvent) -> Unit, modif
             ForumTopBar(
                 onEvent = onEvent,
                 canSearch = false,
-                menu = forumMenu(onEvent, liked = false),
+                menu = forumMenu(onEvent, forum = null),
             )
         },
     ) { contentPadding ->
         val error = state.firstLoad as? LoadStatus.Error
-        if (error != null) {
-            StateScreen(
-                isEmpty = true,
-                isError = true,
-                isLoading = false,
-                onReload = { onEvent(ForumEvent.Refresh) },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(contentPadding),
-            ) {}
-        } else {
-            Column(modifier = Modifier.padding(contentPadding)) {
-                ForumHeaderPlaceholder(
-                    forumName = state.forumName,
-                    loggedIn = state.loggedIn,
+        ContentSwap(targetState = error != null, modifier = Modifier.fillMaxSize()) { failed ->
+            if (failed) {
+                StateScreen(
+                    isEmpty = true,
+                    isError = true,
+                    isLoading = false,
+                    onReload = { onEvent(ForumEvent.Refresh) },
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                )
-                ForumTabRowPlaceholder()
-                repeat(4) { FeedCardPlaceholder() }
+                        .fillMaxSize()
+                        .padding(contentPadding),
+                    errorScreen = { ErrorScreen(error = error?.error) },
+                ) {}
+            } else {
+                Column(modifier = Modifier.padding(contentPadding)) {
+                    ForumHeaderPlaceholder(
+                        forumName = state.forumName,
+                        loggedIn = state.loggedIn,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                    )
+                    ForumTabRowPlaceholder()
+                    repeat(4) { FeedCardPlaceholder() }
+                }
             }
         }
     }

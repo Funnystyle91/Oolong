@@ -6,6 +6,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.datastore.preferences.core.edit
@@ -35,10 +37,15 @@ fun SwitchPref(
         settings[setting] = newState
     }
 
+    // The row gives the feedback the switch on it does
+    val feedback = LocalHapticFeedback.current
     TextPref(
         title = title,
         // The whole row is the switch, also to accessibility services, which read its title and state together
-        modifier = modifier.toggleable(value = checked, enabled = enabled, role = Role.Switch) { edit(it) },
+        modifier = modifier.toggleable(value = checked, enabled = enabled, role = Role.Switch) {
+            feedback.performHapticFeedback(if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
+            edit(it)
+        },
         textColor = textColor,
         summary = summary(checked),
         darkenOnDisable = true,

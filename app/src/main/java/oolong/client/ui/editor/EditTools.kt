@@ -1,8 +1,13 @@
 package oolong.client.ui.editor
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
@@ -13,12 +18,12 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -48,10 +54,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -66,9 +75,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -81,12 +92,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import oolong.client.R
 import oolong.client.media.automask.AutoMaskDownload
 import oolong.client.media.automask.AutoMaskFiles
+import oolong.client.ui.designsystem.ContentSwap
 import oolong.client.ui.designsystem.IconButton
 import oolong.client.ui.designsystem.Refocus
 import oolong.client.ui.designsystem.TextButton
@@ -95,10 +108,13 @@ import oolong.client.ui.designsystem.floatingGlass
 import oolong.client.ui.designsystem.maskTo
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.Symbols
+import oolong.core.designsystem.theme.LocalReduceMotion
 import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.PressFeedback
 import oolong.core.designsystem.theme.SmoothCornerShape
 import oolong.core.designsystem.theme.addSmoothRect
+import oolong.core.designsystem.theme.pressScale
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /** The selected tool's bubble, as on the bottom bar. */
@@ -137,6 +153,7 @@ fun EditorTools(state: EditorState, side: Boolean = false, onRail: (Int) -> Unit
         }
     }
 
+    val reduced = LocalReduceMotion.current
     val panel: @Composable () -> Unit = {
         shown?.let { tool ->
             Box(
@@ -156,8 +173,12 @@ fun EditorTools(state: EditorState, side: Boolean = false, onRail: (Int) -> Unit
                     )
                     .onGloballyPositioned { panelBounds = it.boundsInRoot() }
                     .graphicsLayer {
-                        // Grown out of the tool's button
                         val p = progress.value
+                        if (reduced) {
+                            alpha = p.coerceIn(0f, 1f)
+                            return@graphicsLayer
+                        }
+                        // Grown out of the tool's button
                         val from = tools[tool] ?: return@graphicsLayer
                         val panel = panelBounds
                         if (panel.width <= 0f) return@graphicsLayer
@@ -172,7 +193,7 @@ fun EditorTools(state: EditorState, side: Boolean = false, onRail: (Int) -> Unit
                         alpha = (p * 3f).coerceIn(0f, 1f)
                     }
                     .floatingGlass(SmoothCornerShape(26.dp), barButton = false)
-                    .animateContentSize(Motion.morph())
+                    .animateContentSize(Motion.settle(IntSize.VisibilityThreshold))
                     .padding(10.dp),
             ) {
                 Refocus(
@@ -341,7 +362,7 @@ private fun ToolOptions(state: EditorState, tool: EditorTool) {
                             Icon(
                                 imageVector = if (upright) Symbols.CropPortrait else Symbols.CropLandscape,
                                 contentDescription = null,
-                                tint = if (on) ExtendedTheme.colors.text else ExtendedTheme.colors.textSecondary,
+                                tint = optionColor(on),
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -383,20 +404,30 @@ private fun ToolOptions(state: EditorState, tool: EditorTool) {
                             width = { 64.dp },
                         ) { adjustment, on ->
                             val changed = (state.adjustments[adjustment] ?: 0f) != 0f
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            // The dot stands beside the name without a place of its own, so the name stays put
+                            val dot = animateFloatAsState(
+                                targetValue = if (changed) 1f else 0f,
+                                animationSpec = if (changed) Motion.pop(Motion.ProgressThreshold) else Motion.dismiss(Motion.ProgressThreshold),
+                                label = "changed",
+                            )
+                            Box {
                                 Text(
                                     text = stringResource(id = adjustment.label),
-                                    color = if (on) ExtendedTheme.colors.text else ExtendedTheme.colors.textSecondary,
+                                    color = optionColor(on),
                                     style = MaterialTheme.typography.body2,
                                 )
-                                if (changed) {
-                                    Box(
-                                        modifier = Modifier
-                                            .padding(start = 3.dp)
-                                            .size(4.dp)
-                                            .background(ExtendedTheme.colors.text, CircleShape),
-                                    )
-                                }
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .offset(x = 7.dp)
+                                        .graphicsLayer {
+                                            alpha = dot.value.coerceIn(0f, 1f)
+                                            scaleX = dot.value
+                                            scaleY = dot.value
+                                        }
+                                        .size(4.dp)
+                                        .background(ExtendedTheme.colors.text, CircleShape),
+                                )
                             }
                         }
                     }
@@ -406,17 +437,20 @@ private fun ToolOptions(state: EditorState, tool: EditorTool) {
                         color = ExtendedTheme.colors.text,
                     ) { Text(text = stringResource(id = R.string.button_restore)) }
                 }
-                Ruler(
-                    value = state.adjustments[state.adjusting] ?: 0f,
-                    range = -100f..100f,
-                    onChange = state::adjust,
-                    onCommit = state::commitAdjust,
-                    label = stringResource(id = state.adjusting.label),
-                    format = { value -> value.roundToInt().let { if (it > 0) "+$it" else "$it" } },
-                    modifier = Modifier.fillMaxWidth(),
-                    unitWidth = 1.4.dp,
-                    tick = 5f,
-                )
+                // One of its own for each adjustment, so nothing still moving on one goes on to the next
+                key(state.adjusting) {
+                    Ruler(
+                        value = state.adjustments[state.adjusting] ?: 0f,
+                        range = -100f..100f,
+                        onChange = state::adjust,
+                        onCommit = state::commitAdjust,
+                        label = stringResource(id = state.adjusting.label),
+                        format = { value -> value.roundToInt().let { if (it > 0) "+$it" else "$it" } },
+                        modifier = Modifier.fillMaxWidth(),
+                        unitWidth = 1.4.dp,
+                        tick = 5f,
+                    )
+                }
             }
 
             EditorTool.Mask -> {
@@ -479,14 +513,17 @@ private fun ToolOptions(state: EditorState, tool: EditorTool) {
                         Icon(
                             imageVector = way.icon,
                             contentDescription = null,
-                            tint = if (on) ExtendedTheme.colors.text else ExtendedTheme.colors.textSecondary,
+                            tint = optionColor(on),
                         )
                     }
                     RowDivider()
                     // A box needs no breadth
                     Sizes(selected = state.maskSize, onSelect = { state.maskSize = it }, enabled = state.maskShape == MaskShape.Brush && !state.maskPicking)
                 }
-                if (state.maskPicking) PickStatus(state, autoMask)
+                // The panel itself makes room and takes it back
+                AnimatedVisibility(visible = state.maskPicking, enter = fadeIn(Motion.fadeIn()), exit = fadeOut(Motion.fadeOut())) {
+                    PickStatus(state, autoMask)
+                }
             }
 
             EditorTool.Mark -> {
@@ -504,35 +541,37 @@ private fun ToolOptions(state: EditorState, tool: EditorTool) {
                         if (kind != null) {
                             MarkPreview(kind, state.markColor)
                         } else {
-                            Icon(imageVector = Symbols.InkEraser, contentDescription = null, tint = if (on) ExtendedTheme.colors.text else ExtendedTheme.colors.textSecondary)
+                            Icon(imageVector = Symbols.InkEraser, contentDescription = null, tint = optionColor(on))
                         }
                     }
                 }
-                if (picking) {
-                    HuePicker(
-                        color = state.markColor,
-                        onPick = {
-                            state.markColor = it
-                            state.restyle()
-                        },
-                        onDone = { picking = false },
-                    )
-                } else {
-                    ColorRow(
-                        selected = state.markColor,
-                        onSelect = {
-                            state.markColor = it
-                            state.restyle()
-                        },
-                        // A rubber has no colour
-                        enabled = state.markKind != null,
-                        onCustom = { picking = true },
-                        step = state.markSize,
-                        onStep = {
-                            state.markSize = it
-                            state.restyle()
-                        },
-                    )
+                ContentSwap(targetState = picking) { own ->
+                    if (own) {
+                        HuePicker(
+                            color = state.markColor,
+                            onPick = {
+                                state.markColor = it
+                                state.restyle()
+                            },
+                            onDone = { picking = false },
+                        )
+                    } else {
+                        ColorRow(
+                            selected = state.markColor,
+                            onSelect = {
+                                state.markColor = it
+                                state.restyle()
+                            },
+                            // A rubber has no colour
+                            enabled = state.markKind != null,
+                            onCustom = { picking = true },
+                            step = state.markSize,
+                            onStep = {
+                                state.markSize = it
+                                state.restyle()
+                            },
+                        )
+                    }
                 }
             }
 
@@ -552,19 +591,21 @@ private fun ToolOptions(state: EditorState, tool: EditorTool) {
                     state.captionColor = it
                     state.styleCaption()
                 }
-                if (picking) {
-                    HuePicker(color = state.captionColor, onPick = pick, onDone = { picking = false })
-                } else {
-                    ColorRow(
-                        selected = state.captionColor,
-                        onSelect = pick,
-                        onCustom = { picking = true },
-                        step = state.captionSize,
-                        onStep = {
-                            state.captionSize = it
-                            state.styleCaption()
-                        },
-                    )
+                ContentSwap(targetState = picking) { own ->
+                    if (own) {
+                        HuePicker(color = state.captionColor, onPick = pick, onDone = { picking = false })
+                    } else {
+                        ColorRow(
+                            selected = state.captionColor,
+                            onSelect = pick,
+                            onCustom = { picking = true },
+                            step = state.captionSize,
+                            onStep = {
+                                state.captionSize = it
+                                state.styleCaption()
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -599,20 +640,22 @@ private fun <T> Options(
     width: (T) -> Dp = { 40.dp },
     content: @Composable (T, Boolean) -> Unit,
 ) {
-    val alpha by animateFloatAsState(if (enabled) 1f else 0.38f, Motion.snap(), label = "options")
+    val alpha by animateFloatAsState(if (enabled) 1f else 0.38f, Motion.settle(Motion.ProgressThreshold), label = "options")
+    val places = remember { mutableStateMapOf<Int, Rect>() }
     Row(
         modifier = modifier
             .graphicsLayer { this.alpha = alpha }
             .background(TrackColor, SmoothCornerShape.Capsule)
-            .padding(2.dp),
+            .padding(2.dp)
+            .slidingBubble(options.indexOf(selected), places),
     ) {
-        for (option in options) {
+        options.forEachIndexed { index, option ->
             val on = option == selected
             val description = label(option)
             Box(
                 modifier = Modifier
                     .then(if (fill) Modifier.weight(1f).height(36.dp) else Modifier.size(width(option), 36.dp))
-                    .background(if (on) BubbleColor else Color.Transparent, SmoothCornerShape.Capsule)
+                    .onPlaced { places[index] = it.boundsInParent() }
                     .clickable(
                         interactionSource = null,
                         indication = PressFeedback.overlay(SmoothCornerShape.Capsule),
@@ -626,6 +669,29 @@ private fun <T> Options(
                 contentAlignment = Alignment.Center,
             ) { content(option, on) }
         }
+    }
+}
+
+/** An option's colour, turning with the bubble that comes to it. */
+@Composable
+private fun optionColor(on: Boolean): Color {
+    val colors = ExtendedTheme.colors
+    return animateColorAsState(if (on) colors.text else colors.textSecondary, Motion.snap(), label = "option").value
+}
+
+/** The bubble under the option at [selected], sliding there from the one before; [places] is where each one is. */
+@Composable
+private fun Modifier.slidingBubble(selected: Int, places: Map<Int, Rect>): Modifier {
+    // Kept while none is chosen, for it to fade where it was
+    val at = remember { mutableIntStateOf(selected.coerceAtLeast(0)) }
+    if (selected >= 0) at.intValue = selected
+    val position = animateFloatAsState(at.intValue.toFloat(), Motion.snap(Motion.ProgressThreshold), label = "optionBubble")
+    val shown = animateFloatAsState(if (selected >= 0) 1f else 0f, if (selected >= 0) Motion.fadeIn() else Motion.fadeOut(), label = "optionBubbleIn")
+    return drawBehind {
+        val from = floor(position.value).toInt()
+        val start = places[from] ?: places[from + 1] ?: return@drawBehind
+        val place = lerp(start, places[from + 1] ?: start, position.value - from)
+        drawRoundRect(BubbleColor, place.topLeft, place.size, CornerRadius(place.height / 2), alpha = shown.value)
     }
 }
 
@@ -761,11 +827,18 @@ private fun ColorRow(
 /** A colour to pick; [color] null draws the wheel that stands for picking one's own. */
 @Composable
 private fun Swatch(color: Color?, chosen: Boolean, label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val interactions = remember { MutableInteractionSource() }
+    // Chosen, it draws in as the ring comes round it
+    val ringed = animateFloatAsState(
+        targetValue = if (chosen) 1f else 0f,
+        animationSpec = if (chosen) Motion.snap(Motion.ProgressThreshold) else Motion.dismiss(Motion.ProgressThreshold),
+        label = "ringed",
+    )
     Box(
         modifier = Modifier
+            .pressScale(interactions)
             .size(30.dp)
-            .clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick)
+            .clickable(interactionSource = interactions, indication = PressFeedback.overlay(CircleShape), enabled = enabled, role = Role.RadioButton, onClick = onClick)
             .semantics {
                 contentDescription = label
                 selected = chosen
@@ -773,16 +846,34 @@ private fun Swatch(color: Color?, chosen: Boolean, label: String, enabled: Boole
         contentAlignment = Alignment.Center,
     ) {
         val fill = Modifier
-            .size(if (chosen) 18.dp else 22.dp)
+            .size(22.dp)
+            .graphicsLayer {
+                val scale = 1f - (1f - ChosenSwatch) * ringed.value
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(CircleShape)
         if (color != null) {
             Box(modifier = fill.background(color).border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape))
         } else {
             Box(modifier = fill.background(Brush.sweepGradient(HueStops)))
         }
-        if (chosen) Box(modifier = Modifier.size(28.dp).border(2.dp, Color.White, CircleShape))
+        Box(
+            modifier = Modifier
+                .graphicsLayer {
+                    alpha = ringed.value.coerceIn(0f, 1f)
+                    val scale = 1f - (1f - ChosenSwatch) * (1f - ringed.value)
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .size(28.dp)
+                .border(2.dp, Color.White, CircleShape),
+        )
     }
 }
+
+/** How large a colour's dot is once ringed, of its size. */
+private const val ChosenSwatch = 18f / 22f
 
 private val HueStops = List(7) { Color.hsv(it * 60f % 360f, 0.8f, 1f) }
 
@@ -840,21 +931,22 @@ private fun RowDivider() {
 /** Three sizes, each a dot of its size; dimmed, not hidden, when they don't apply. */
 @Composable
 private fun Sizes(selected: Int, onSelect: (Int) -> Unit, enabled: Boolean = true) {
-    val colors = ExtendedTheme.colors
     val labels = listOf(R.string.editor_size_small, R.string.editor_size_medium, R.string.editor_size_large)
-    val alpha by animateFloatAsState(if (enabled) 1f else 0.38f, Motion.snap(), label = "sizes")
+    val alpha by animateFloatAsState(if (enabled) 1f else 0.38f, Motion.settle(Motion.ProgressThreshold), label = "sizes")
+    val places = remember { mutableStateMapOf<Int, Rect>() }
     Row(
         modifier = Modifier
             .graphicsLayer { this.alpha = alpha }
             .background(TrackColor, SmoothCornerShape.Capsule)
-            .padding(2.dp),
+            .padding(2.dp)
+            .slidingBubble(selected, places),
     ) {
         for (i in 0..2) {
             val label = stringResource(id = labels[i])
             Box(
                 modifier = Modifier
                     .size(30.dp, 36.dp)
-                    .background(if (i == selected) BubbleColor else Color.Transparent, SmoothCornerShape.Capsule)
+                    .onPlaced { places[i] = it.boundsInParent() }
                     .clickable(
                         interactionSource = null,
                         indication = PressFeedback.overlay(SmoothCornerShape.Capsule),
@@ -870,7 +962,7 @@ private fun Sizes(selected: Int, onSelect: (Int) -> Unit, enabled: Boolean = tru
                 Box(
                     modifier = Modifier
                         .size((6 + i * 4).dp)
-                        .background(if (i == selected) colors.text else colors.textSecondary, CircleShape),
+                        .background(optionColor(i == selected), CircleShape),
                 )
             }
         }
@@ -957,16 +1049,15 @@ private fun PickStatusRow(
         }
         phase == PickPhase.Spotted && spotted != null -> OptionRow(arrangement = Arrangement.SpaceBetween) {
             val count = spotted.count { it.on }
-            Text(
-                if (spotted.isEmpty()) stringResource(R.string.editor_pick_spotted_none) else stringResource(R.string.editor_pick_spotted, count),
-                color = color,
-                style = style,
+            Refocus(
+                targetState = stringResource(R.string.editor_pick_spotted, count),
+                contentAlignment = Alignment.CenterStart,
                 modifier = Modifier.padding(start = 12.dp),
-            )
+            ) { Text(it, color = color, style = style) }
             Row {
                 TextButton(onClick = { state.spotted = null }, color = ExtendedTheme.colors.text) { Text(stringResource(R.string.editor_pick_cancel)) }
-                if (count > 0) {
-                    TextButton(onClick = state::hideSpotted, color = ExtendedTheme.colors.text) { Text(stringResource(R.string.editor_pick_hide_all)) }
+                if (spotted.isNotEmpty()) {
+                    TextButton(onClick = state::hideSpotted, enabled = count > 0, color = ExtendedTheme.colors.text) { Text(stringResource(R.string.editor_pick_hide_all)) }
                 }
             }
         }
@@ -988,7 +1079,10 @@ private fun PickStatusRow(
 
 /** A download not done yet: its size and a button to start it, how far along it is, or that it failed. */
 @Composable
-private fun DownloadRow(download: AutoMaskDownload, sizeText: Int, start: () -> Unit) {
+private fun DownloadRow(download: AutoMaskDownload, sizeText: Int, start: () -> Unit) = ContentSwap(
+    targetState = download,
+    contentKey = { it::class },
+) { download ->
     OptionRow(arrangement = Arrangement.SpaceBetween) {
         val color = ExtendedTheme.colors.textSecondary
         val style = MaterialTheme.typography.body2
@@ -1011,7 +1105,9 @@ private fun DownloadRow(download: AutoMaskDownload, sizeText: Int, start: () -> 
                         .clip(CircleShape)
                         .background(TrackColor),
                 ) {
-                    Box(modifier = Modifier.fillMaxHeight().fillMaxWidth(download.progress).background(ExtendedTheme.colors.text))
+                    val done = animateFloatAsState(download.progress, Motion.settle(Motion.ProgressThreshold), label = "download")
+                    val color = ExtendedTheme.colors.text
+                    Box(modifier = Modifier.fillMaxSize().drawBehind { drawRect(color, size = Size(size.width * done.value, size.height)) })
                 }
             }
             AutoMaskDownload.Ready -> Unit

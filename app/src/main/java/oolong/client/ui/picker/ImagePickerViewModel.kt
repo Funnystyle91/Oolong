@@ -154,20 +154,18 @@ class ImagePickerViewModel @Inject constructor(
         saveSelection()
     }
 
-    /** Adds a photo just taken at [uri] first, and picks it where there is room. */
+    /** Adds a photo just taken at [uri] first, and picks it where there is room, or says there is none. */
     fun captured(uri: Uri) {
         captured = listOf(capturedImage(uri)) + captured
         savedStateHandle[KEY_CAPTURED] = ArrayList(captured.map { it.uri })
         _state.update { it.copy(albums = albumsOf(captured + images), images = imagesIn(it.albumId)) }
-        val state = _state.value
-        if (!state.multiple || !state.full) toggle(uri)
+        toggle(uri)
     }
 
-    /** Gives back [edited] in place of [original], picking it where there is room. */
+    /** Gives back [edited] in place of [original], picking it where there is room, or saying there is none. */
     fun edited(original: Uri, edited: Uri) {
         _state.update { it.copy(edits = (it.edits + (original to edited)).toImmutableMap()) }
-        val state = _state.value
-        if (original !in state.selected && (!state.multiple || !state.full)) toggle(original)
+        if (original !in _state.value.selected) toggle(original)
         saveSelection()
     }
 

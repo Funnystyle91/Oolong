@@ -16,6 +16,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.MotionDurationScale
 import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.NavigationEventHandler
 import androidx.navigationevent.NavigationEventInfo
@@ -299,10 +300,13 @@ private class PeekBackHandler(
         onArrived = then
         if (moving?.isActive == true) return
         moving = scope.launch {
+            // At the system's animation scale, as the transition it goes on into
+            val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
             var last = withFrameNanos { it }
             while (true) {
                 val now = withFrameNanos { it }
-                val dt = (now - last) / 1_000_000_000f
+                // Animations removed: long enough to be there at once
+                val dt = if (scale > 0f) (now - last) / 1_000_000_000f / scale else 1f
                 last = now
                 // A critically damped spring, stepped exactly: quick to follow the finger, gentler
                 // settling back, as Motion.press and Motion.dismiss

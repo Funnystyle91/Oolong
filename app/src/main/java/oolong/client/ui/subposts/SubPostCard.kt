@@ -11,6 +11,7 @@ import oolong.client.model.Post
 import oolong.client.model.PostContent
 import oolong.client.model.SubPost
 import oolong.client.model.User
+import oolong.client.model.hasText
 import oolong.client.model.wordText
 import oolong.client.ui.components.BlockableContent
 import oolong.client.ui.designsystem.ContextMenuItem
@@ -34,6 +35,7 @@ import oolong.client.ui.thread.savePicturesItem
 sealed interface SubPostsEvent {
     data object Back : SubPostsEvent
     data object Retry : SubPostsEvent
+    data object Refresh : SubPostsEvent
     data object LoadMore : SubPostsEvent
     data object LoadPrevious : SubPostsEvent
     data object OpenThread : SubPostsEvent
@@ -69,6 +71,7 @@ internal fun SubPostReply(
     post: Post,
     item: SubPostItem,
     threadAuthorId: Long,
+    own: Boolean,
     canDelete: Boolean,
     hideReply: Boolean,
     last: Boolean,
@@ -83,7 +86,7 @@ internal fun SubPostReply(
         modifier = Modifier.fillMaxWidth().floorIndent(),
     ) {
         val onClick = { onEvent(SubPostsEvent.Reply(post, subPost)) }.takeUnless { hideReply }
-        val menuItems = { replyMenuItems(context, blockLabels, post, subPost, hideReply, canDelete, shortcuts, onEvent) }
+        val menuItems = { replyMenuItems(context, blockLabels, post, subPost, hideReply, own, canDelete, shortcuts, onEvent) }
         val onAgree = { onEvent(SubPostsEvent.AgreeSubPost(subPost.id)) }
         val photos = { image: PostContent.Image -> replyPhotoViewData(context, post, subPost, image) }
         if (rememberSubPostStyle() == SubPostStyle.Classic) {
@@ -119,6 +122,7 @@ private fun replyMenuItems(
     post: Post,
     subPost: SubPost,
     hideReply: Boolean,
+    own: Boolean,
     canDelete: Boolean,
     shortcuts: BlockShortcuts?,
     onEvent: (SubPostsEvent) -> Unit,
@@ -126,10 +130,14 @@ private fun replyMenuItems(
     if (!hideReply) {
         add(ContextMenuItem(Symbols.Reply, context.getString(R.string.btn_reply)) { onEvent(SubPostsEvent.Reply(post, subPost)) })
     }
-    add(ContextMenuItem(Symbols.ContentCopy, context.getString(R.string.menu_copy)) { onEvent(SubPostsEvent.Copy(subPost.content)) })
+    if (subPost.content.hasText) add(ContextMenuItem(Symbols.ContentCopy, context.getString(R.string.menu_copy)) { onEvent(SubPostsEvent.Copy(subPost.content)) })
     add(ContextMenuItem(Symbols.Link, context.getString(R.string.title_copy_link)) { onEvent(SubPostsEvent.CopyLink(post.id, subPost.id)) })
     savePicturesItem(context, context.getString(R.string.menu_save_all_pictures), subPost.content)?.let { add(it) }
-    add(ContextMenuItem(Symbols.Flag, context.getString(R.string.title_report), startsGroup = true) { onEvent(SubPostsEvent.Report(subPost.id)) })
-    if (canDelete) add(ContextMenuItem(Symbols.Delete, context.getString(R.string.title_delete)) { onEvent(SubPostsEvent.Delete(subPost)) })
-    if (shortcuts != null) addAll(blockMenuItems(blockLabels, shortcuts, subPost.author, forum = null, text = subPost.content.wordText))
+    if (!own) {
+        add(ContextMenuItem(Symbols.Flag, context.getString(R.string.title_report), startsGroup = true) { onEvent(SubPostsEvent.Report(subPost.id)) })
+        if (shortcuts != null) addAll(blockMenuItems(blockLabels, shortcuts, subPost.author, forum = null, text = subPost.content.wordText))
+    }
+    if (canDelete) {
+        add(ContextMenuItem(Symbols.Delete, context.getString(R.string.title_delete), startsGroup = true, destructive = true) { onEvent(SubPostsEvent.Delete(subPost)) })
+    }
 }

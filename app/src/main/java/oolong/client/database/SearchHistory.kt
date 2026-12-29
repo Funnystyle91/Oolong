@@ -56,6 +56,17 @@ interface SearchHistoryDao {
         if (insert(SearchHistoryEntity(owner = owner, content = content, timestamp = timestamp)) == -1L) touch(owner, content, timestamp)
     }
 
+    /** Puts keywords deleted back as they were, but for those searched for again since. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun restore(entries: List<SearchHistoryEntity>)
+
+    @Query("SELECT * FROM forum_search_history WHERE owner = :owner AND forum_name = :forumName")
+    suspend fun allInForum(owner: String, forumName: String): List<ForumSearchHistoryEntity>
+
+    /** Puts keywords deleted back as they were, but for those searched for again since. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun restoreInForum(entries: List<ForumSearchHistoryEntity>)
+
     @Query("DELETE FROM search_history WHERE id = :id")
     suspend fun delete(id: Long)
 

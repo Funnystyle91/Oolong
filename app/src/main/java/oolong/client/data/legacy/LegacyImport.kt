@@ -109,6 +109,18 @@ object LegacyImport {
         true
     }
 
+    /**
+     * Keeps whether to send usage statistics, as chosen before the import, beside the settings the
+     * import writes over; [takeUsageStats] gives it back once after it.
+     */
+    fun keepUsageStats(context: Context, send: Boolean) = File(context.filesDir, USAGE_STATS).writeText(send.toString())
+
+    fun takeUsageStats(context: Context): Boolean? {
+        val file = File(context.filesDir, USAGE_STATS)
+        if (!file.exists()) return null
+        return file.readText().toBooleanStrictOrNull().also { file.delete() }
+    }
+
     /** Starts the app again so [applyStaged] runs before anything opens the files. */
     fun restart(activity: Activity) {
         val launch = activity.packageManager.getLaunchIntentForPackage(activity.packageName)
@@ -260,6 +272,9 @@ object LegacyImport {
     private val ROOM_FILES = listOf(ROOM_DB, "$ROOM_DB-wal", "$ROOM_DB-shm", "$ROOM_DB-journal")
     private const val READY = ".ready"
     private const val IMPORTED = "legacy-imported"
+
+    /** The answer about usage statistics, kept through an import. */
+    private const val USAGE_STATS = "landing_usage_stats"
     private const val GUARD = "legacy-guard"
     private const val BACKUP = "legacy-backup"
     private const val ADDED = "added"

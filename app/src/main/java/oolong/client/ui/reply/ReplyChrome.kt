@@ -47,6 +47,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -156,6 +157,8 @@ val ReplyChromeBarHeight = ReplyCapsuleHeight + BottomMargin * 2
  *   fills a height set from outside, as when full screen or being dragged
  * @param panel what shows in place of the keyboard, such as the emoticons
  * @param panelShown whether [panel] shows instead of the keyboard
+ * @param arriving whether it comes to a page already showing, as once a thread has loaded: it then
+ * rises from below the first time
  * @param hiddenFraction how far the capsules have slid away for scrolling, 0 to 1
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -174,6 +177,7 @@ fun ReplyChrome(
     onExitFullScreen: () -> Unit,
     onEnterFullScreen: () -> Unit,
     hiddenFraction: () -> Float,
+    arriving: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -218,16 +222,38 @@ fun ReplyChrome(
             else -> holdingPanel
         }
         val currentImeTarget by rememberUpdatedState(imeTarget)
+        val currentComposing by rememberUpdatedState(composing)
+        // With no keyboard up, the panel rises the way one would, from its first frame on,
+        // decided in that frame; under a leaving keyboard it is already in place
+        var panelRising by remember { mutableStateOf(false) }
+        val panelWasShown = remember { PanelStateRef(panelShown) }
+        if (panelShown != panelWasShown.value) {
+            panelWasShown.value = panelShown
+            if (panelShown && imeBottom <= navBottom && !reduceMotion) panelRising = true
+        }
         LaunchedEffect(panelShown) {
-            if (!panelShown) {
+            if (panelShown) {
+                if (panelRising) {
+                    lowered.snapTo(rememberedImeHeight.toFloat())
+                    panelRising = false
+                    lowered.animateTo(0f, Motion.page(PixelThreshold))
+                }
+            } else {
                 delay(KeyboardWaitMillis)
-                if (currentImeTarget == 0) holdingPanel = false
+                if (currentImeTarget == 0) {
+                    // No keyboard came: the panel goes down the way it would
+                    if (holdingPanel && currentComposing && !reduceMotion) lowered.animateTo(rememberedImeHeight.toFloat(), Motion.dismiss(PixelThreshold))
+                    holdingPanel = false
+                    if (currentComposing) lowered.snapTo(0f)
+                }
             }
         }
         // Closed with the panel up, the panel slides down the way the keyboard would, with the
         // composer on it going back into its capsule, instead of vanishing in one frame
         val panelHeld = composing && (panelShown || effectiveHoldingPanel)
         var panelLeaving by remember { mutableStateOf(false) }
+        // How fast a finger was pulling it down as it let go
+        var panelVelocity by remember { mutableFloatStateOf(0f) }
         val panelWasHeld = remember { PanelStateRef(false) }
         val startPanelLeaving = panelWasHeld.value && !composing && !panelLeaving
         val effectivePanelLeaving = panelLeaving || startPanelLeaving
@@ -239,17 +265,19 @@ fun ReplyChrome(
         LaunchedEffect(panelLeaving) {
             if (!panelLeaving) return@LaunchedEffect
             try {
-                lowered.animateTo(rememberedImeHeight.toFloat(), Motion.dismiss())
+                lowered.animateTo(rememberedImeHeight.toFloat(), Motion.dismiss(PixelThreshold), panelVelocity)
             } finally {
                 panelLeaving = false
+                panelVelocity = 0f
                 lowered.snapTo(0f)
             }
         }
         val panelUp = panelHeld || effectivePanelLeaving
         // The composer sits on the keyboard, following it frame by frame as it slides, or on the
         // panel that takes its place, which is as tall as the keyboard last was
+        val panelTop = maxOf((rememberedImeHeight - if (panelRising) rememberedImeHeight.toFloat() else lowered.value).roundToInt(), imeBottom)
         val keyboardTop = when {
-            panelUp -> maxOf((rememberedImeHeight - lowered.value).roundToInt(), imeBottom, navBottom)
+            panelUp -> maxOf(panelTop, navBottom)
             else -> maxOf(imeBottom, navBottom)
         }
         // From floating over the navigation bar to resting on the keyboard as one piece with it,
@@ -270,7 +298,8 @@ fun ReplyChrome(
         val move = remember { Animatable(0f, Motion.ProgressThreshold) }
         LaunchedEffect(composing) {
             if (composing) {
-                lowered.snapTo(0f)
+                // Unless a panel opened with it is rising
+                if (!lowered.isRunning) lowered.snapTo(0f)
                 open.animateTo(1f, Motion.morph(Motion.ProgressThreshold))
             } else {
                 open.animateTo(0f, Motion.dismiss(Motion.ProgressThreshold))
@@ -312,7 +341,7 @@ fun ReplyChrome(
         // A release of the handle starts the change at the finger's speed; a tap from rest
         var fullVelocity by remember { mutableFloatStateOf(0f) }
         LaunchedEffect(full) {
-            fullProgress.animateTo(if (full) 1f else 0f, Motion.snap(Motion.ProgressThreshold), fullVelocity)
+            fullProgress.animateTo(if (full) 1f else 0f, fullSpring(full), fullVelocity)
             fullVelocity = 0f
         }
         // Full screen, it stays one piece with the bottom of the window when the keyboard goes down,
@@ -348,6 +377,13 @@ fun ReplyChrome(
             )
         }
 
+        var arrived by rememberSaveable { mutableStateOf(!arriving) }
+        val arrival = remember { Animatable(if (arrived || reduceMotion) 1f else 0f, Motion.ProgressThreshold) }
+        LaunchedEffect(Unit) {
+            arrival.animateTo(1f, Motion.settle(Motion.ProgressThreshold))
+            arrived = true
+        }
+
         // The capsules at rest. The one that opened hides while its glass is out; the other
         // dissolves in place.
         Row(
@@ -362,7 +398,7 @@ fun ReplyChrome(
                 .layout { measurable, constraints ->
                     val placeable = measurable.measure(constraints)
                     layout(placeable.width, placeable.height) {
-                        val hidden = hiddenFraction()
+                        val hidden = maxOf(hiddenFraction(), 1f - arrival.value)
                         if (hidden < 1f) placeable.place(0, ((ReplyChromeBarHeight + 24.dp).toPx() * hidden).roundToInt())
                     }
                 }
@@ -550,19 +586,22 @@ fun ReplyChrome(
                                 if (released < 0f) {
                                     val close = -released > closeDistance || velocity > flingVelocity
                                     when {
+                                        // The composer goes into its capsule as the keyboard goes
+                                        // down, not once it has
                                         keyboardDrag.controlled -> {
+                                            if (close) scope.launch { onDismiss() }
                                             keyboardDrag.release(show = !close, velocity = velocity)
-                                            if (close) onDismiss()
                                         }
+                                        // So with the panel, which leaves at the finger's speed
                                         close && panelUp -> {
-                                            lowered.animateTo(rememberedImeHeight.toFloat(), Motion.dismiss(), velocity)
+                                            panelVelocity = velocity
                                             onDismiss()
                                         }
                                         // The composer goes back into its capsule from where the finger left it
                                         close -> onDismiss()
                                         else -> {
                                             keyboardDrag.release(show = true, velocity = velocity)
-                                            lowered.animateTo(0f, Motion.settle(), -velocity)
+                                            lowered.animateTo(0f, Motion.settle(PixelThreshold), -velocity)
                                         }
                                     }
                                 } else {
@@ -575,7 +614,7 @@ fun ReplyChrome(
                                     dragHeight = null
                                     fullVelocity = -velocity / span
                                     if (goFull == full) {
-                                        fullProgress.animateTo(if (goFull) 1f else 0f, Motion.snap(Motion.ProgressThreshold), fullVelocity)
+                                        fullProgress.animateTo(if (goFull) 1f else 0f, fullSpring(goFull), fullVelocity)
                                         fullVelocity = 0f
                                     } else if (goFull) {
                                         onEnterFullScreen()
@@ -593,7 +632,7 @@ fun ReplyChrome(
             val fullNow = fullProgress.value
             val heightPx = when {
                 dragHeight != null -> dragHeight
-                fullNow > 0f && compactHeight > 0f -> (compactHeight + (fullHeight - compactHeight) * fullNow).coerceAtLeast(0f)
+                fullNow > 0f && compactHeight > 0f -> (compactHeight + (fullHeight - compactHeight) * fullNow).coerceIn(0f, maxOf(fullHeight, 0f))
                 else -> null
             }
             // Pulled down with nothing under it, the composer itself moves
@@ -740,7 +779,8 @@ fun ReplyChrome(
                 }
             }
             val fadeSpan = with(density) { PanelFadeSpan.toPx() }
-            // Lowered, it slides down whole rather than growing shorter, so its content keeps its layout
+            // Lowered, it slides down whole and off the screen, past where the composer stops, rather
+            // than growing shorter, so its content keeps its layout
             val panelHeight = maxOf(keyboardTop, rememberedImeHeight)
             Box(
                 modifier = Modifier
@@ -748,7 +788,7 @@ fun ReplyChrome(
                     .fillMaxWidth()
                     .height(with(density) { panelHeight.toDp() })
                     .graphicsLayer {
-                        translationY = (panelHeight - keyboardTop).toFloat()
+                        translationY = (panelHeight - panelTop).toFloat()
                         // Held for the keyboard, it fades as the keyboard arrives under it
                         if (!panelShown && imeTarget > 0) {
                             alpha = (1f - (imeBottom - (imeTarget - fadeSpan)) / fadeSpan).coerceIn(0f, 1f)
@@ -776,6 +816,12 @@ fun ReplyChrome(
 
 /** How long a panel waits for a keyboard asked for in its place before it gives way anyway. */
 private const val KeyboardWaitMillis = 600L
+
+/** Heights in pixels are there once within one of their end. */
+private const val PixelThreshold = 1f
+
+/** Going full screen, or back to the compact size, neither past where it ends. */
+private fun fullSpring(full: Boolean) = if (full) Motion.settle(Motion.ProgressThreshold) else Motion.dismiss(Motion.ProgressThreshold)
 
 /** How long the menu's glass travels before it starts to grow. */
 private const val GrowDelay = 40L

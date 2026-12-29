@@ -85,6 +85,10 @@ val List<PostContent>.wordText: String
         if (content is PostContent.Text) content.spans.filter { it !is TextSpan.Emoticon }.joinToString("") { it.text } else ""
     }
 
+/** Whether there are words, or emoticons, to copy. */
+val List<PostContent>.hasText: Boolean
+    get() = any { content -> content is PostContent.Text && content.spans.any { it.text.isNotBlank() } }
+
 /** The content as plain text, for copying. */
 val List<PostContent>.plainText: String
     get() = joinToString("\n") { content ->

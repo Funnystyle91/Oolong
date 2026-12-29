@@ -37,6 +37,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.core.designsystem.theme.Motion
@@ -82,6 +83,8 @@ fun Ruler(
     val commit by rememberUpdatedState(onCommit)
     // Where the finger has the ruler, in units, the hold at the middle counted as distance
     val raw = remember { Animatable(0f) }
+    // On its way back to the middle after a double tap, for the next finger to stop
+    val resetting = remember { arrayOfNulls<Job>(1) }
 
     Canvas(
         modifier = modifier
@@ -111,6 +114,7 @@ fun Ruler(
                 awaitEachGesture {
                     // The double tap below sees the press first, and takes it
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    resetting[0]?.cancel()
                     scope.launch { raw.stop() }
                     last = current
                     val from = rawOf(current)
@@ -139,7 +143,7 @@ fun Ruler(
             }
             .pointerInput(rest) {
                 detectTapGestures(onDoubleTap = {
-                    scope.launch {
+                    resetting[0] = scope.launch {
                         raw.stop()
                         // Back to the middle by way of the values between, so what it sets turns back
                         Animatable(current).animateTo(rest, Motion.settle()) { change(value) }

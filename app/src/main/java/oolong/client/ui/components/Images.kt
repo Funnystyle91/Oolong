@@ -8,18 +8,26 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.Icon
+import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -51,11 +59,13 @@ import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import coil3.decode.DataSource
 import coil3.memory.MemoryCache
+import coil3.network.HttpException
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import kotlinx.coroutines.launch
 import oolong.client.R
+import oolong.client.data.error.isNetworkError
 import oolong.client.data.settings.SettingKeys
 import oolong.client.data.settings.Settings
 import oolong.client.media.ImageUtil
@@ -63,12 +73,14 @@ import oolong.client.media.image.loadBitmap
 import oolong.client.media.pictureName
 import oolong.client.media.startPictureDrag
 import oolong.client.model.PhotoViewData
+import oolong.client.ui.designsystem.ContextMenuItem
 import oolong.client.ui.designsystem.LocalContextMenus
 import oolong.client.ui.designsystem.ShapedPicture
 import oolong.client.ui.designsystem.onSecondaryClick
 import oolong.client.ui.designsystem.rememberCoordinatesRef
 import oolong.client.ui.designsystem.shapedPicture
 import oolong.client.ui.designsystem.theme.ExtendedTheme
+import oolong.client.ui.designsystem.theme.Symbols
 import oolong.client.ui.designsystem.trackCoordinates
 import oolong.client.ui.photoview.LocalPhotoFloors
 import oolong.client.ui.photoview.LocalPhotoViewer
@@ -78,6 +90,8 @@ import oolong.client.ui.photoview.photoMenuItems
 import oolong.client.ui.photoview.photoPreview
 import oolong.client.util.NetworkUtil
 import oolong.core.designsystem.theme.Motion
+import oolong.core.designsystem.theme.Spacing
+import oolong.core.designsystem.theme.TextStyles
 import kotlin.math.abs
 
 /** How much black lies over pictures in night mode, when the user asks for it. */
@@ -134,7 +148,8 @@ fun shouldLoadImage(context: Context, skipNetworkCheck: Boolean): Boolean {
 /**
  * A picture in a post or a list, as every one is drawn: the placeholder colour while it loads or
  * when it can't, darkened in night mode when the user asks for it, and, while [load] is false
- * (the data-saving setting holding it back), only what is cached already.
+ * (the data-saving setting holding it back), only what is cached already. Counting [attempt] up
+ * loads it again.
  */
 @Composable
 fun ContentImage(
@@ -143,11 +158,19 @@ fun ContentImage(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Fit,
     load: Boolean = true,
+    attempt: Int = 0,
     shape: Shape? = null,
     onSuccess: ((AsyncImagePainter.State.Success) -> Unit)? = null,
     onError: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    // One that couldn't be loaded for want of a connection comes by itself once there is one
+    var failed by remember(imageUri, attempt) { mutableStateOf(false) }
+    var reconnected by remember(imageUri) { mutableIntStateOf(0) }
+    RetryOnReconnect(enabled = failed && load) {
+        failed = false
+        reconnected++
+    }
     val darken = nightImageDim() > 0f
     val placeholder = rememberImagePlaceholder()
     val placeholderColor = (placeholder as ColorPainter).color
@@ -164,12 +187,14 @@ fun ContentImage(
     // A picture fetched rather than already in memory fades in, as Coil's own crossfade does
     val appear = if (shape != null) remember(imageUri) { Animatable(1f) } else null
     val appearScope = if (shape != null) rememberCoroutineScope() else null
-    val request = remember(imageUri, load, placeholderColor, shape != null) {
+    val request = remember(imageUri, load, attempt, reconnected, placeholderColor, shape != null) {
         ImageRequest.Builder(context)
             .data(imageUri)
             // Another size of the same picture, drawn before, shows until this one is in
             .placeholderMemoryCacheKey(name?.let { ShownPictures[it] })
             .placeholder(ColorDrawable(placeholderColor.toArgb()).asImage())
+            // Makes a request after a failure one of its own, which is loaded and not taken for the last
+            .apply { if (attempt + reconnected > 0) memoryCacheKeyExtra("attempt", "$attempt.$reconnected") }
             // Shaped images fade in via appear Animatable, so skip Coil's redundant crossfade tick
             .apply {
                 if (shape != null) crossfade(false)
@@ -196,13 +221,10 @@ fun ContentImage(
             }
             onSuccess?.invoke(state)
         },
-        onError = if (shownState != null || onError != null) {
-            {
-                shownState?.value = null
-                onError?.invoke()
-            }
-        } else {
-            null
+        onError = {
+            failed = it.result.throwable.isPictureOffline()
+            shownState?.value = null
+            onError?.invoke()
         },
         colorFilter = if (darken) DarkenFilter else null,
         contentScale = contentScale,
@@ -225,11 +247,17 @@ fun NetworkImage(
     contentScale: ContentScale = ContentScale.Fit,
     skipNetworkCheck: Boolean = false,
     shape: Shape? = null,
+    /** What a long press offers in place of what can be done with any picture. */
+    menuItems: List<ContextMenuItem>? = null,
 ) {
     val context = LocalContext.current
+    val ownMenuItems by rememberUpdatedState(menuItems)
 
     var shouldLoad by remember { mutableStateOf(shouldLoadImage(context, skipNetworkCheck)) }
-    val enableClick = remember(photoViewData, shouldLoad) { photoViewData != null || !shouldLoad }
+    // Neither loaded nor cached: held back by the data-saving setting, or not to be had right now
+    var missing by remember(imageUri) { mutableStateOf(false) }
+    var attempt by remember(imageUri) { mutableIntStateOf(0) }
+    val enableClick = photoViewData != null || !shouldLoad
 
     val coords = rememberCoordinatesRef()
     val layoutHolder = remember {
@@ -265,10 +293,14 @@ fun NetworkImage(
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val floors = LocalPhotoFloors.current
-    // Loads the picture if it waits for a tap, then opens it in the viewer
+    // Loads the picture if it waits for a tap or couldn't be loaded, then opens it in the viewer
     val open = {
         if (!shouldLoad) {
             shouldLoad = true
+            missing = false
+        } else if (missing) {
+            attempt++
+            missing = false
         } else if (photoViewData != null) {
             viewer?.open(
                 data = photoViewData,
@@ -290,7 +322,7 @@ fun NetworkImage(
         layoutHolder.peek = peek
         if (menus != null && originUrl != null) {
             menus.show(
-                items = photoMenuItems(context, originUrl),
+                items = ownMenuItems ?: photoMenuItems(context, originUrl),
                 anchor = Rect(at, Size.Zero),
                 preview = if (peek == null || from == null || viewer == null || photoViewData == null) null else {
                     photoPreview(peek, originUrl, from, aspect, layoutHolder.memoryCacheKey) { place, share ->
@@ -405,8 +437,11 @@ fun NetworkImage(
         ContentImage(
             imageUri = imageUri,
             load = shouldLoad,
+            attempt = attempt,
             shape = shape,
+            onError = { missing = true },
             onSuccess = {
+                missing = false
                 layoutHolder.aspectRatio = it.result.image.height.toFloat() / it.result.image.width
                 layoutHolder.memoryCacheKey = it.result.memoryCacheKey
             },
@@ -416,8 +451,35 @@ fun NetworkImage(
             contentDescription = contentDescription,
             contentScale = contentScale,
         )
+        if (missing && enableClick) MissingPicture(heldBack = !shouldLoad, modifier = Modifier.matchParentSize())
     }
 }
+
+/** Whether a picture couldn't be loaded for want of a connection, which the loader answers with a 504 of its own. */
+internal fun Throwable.isPictureOffline(): Boolean = isNetworkError() || (this is HttpException && response.code == 504)
+
+/** Over the placeholder of a picture a tap would load: that it is [heldBack], or couldn't be loaded. */
+@Composable
+private fun MissingPicture(heldBack: Boolean, modifier: Modifier = Modifier) {
+    val colors = ExtendedTheme.colors
+    BoxWithConstraints(modifier = modifier, contentAlignment = Alignment.Center) {
+        val text = stringResource(id = if (heldBack) R.string.tip_touch_to_view else R.string.sub_posts_load_failed)
+        // A small one has room for the sign only
+        val roomy = maxWidth >= MissingTextWidth && maxHeight >= MissingTextHeight
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
+            Icon(
+                imageVector = if (heldBack) Symbols.Photo else Symbols.Refresh,
+                contentDescription = text.takeUnless { roomy },
+                tint = colors.textSecondary,
+                modifier = Modifier.size(20.dp),
+            )
+            if (roomy) Text(text = text, style = TextStyles.caption, color = colors.textSecondary, maxLines = 1)
+        }
+    }
+}
+
+private val MissingTextWidth = 148.dp
+private val MissingTextHeight = 64.dp
 
 @Composable
 fun NetworkImage(

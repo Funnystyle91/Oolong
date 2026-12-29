@@ -59,6 +59,7 @@ grid_view
 hd
 heart_broken
 image
+info
 ink_eraser
 keep
 keep fill

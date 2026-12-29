@@ -69,7 +69,7 @@ fun ListPref(
         settings[setting] = current.first
     }
 
-    val chosen = entries[selected] ?: "Not Set"
+    val chosen = entries[selected] ?: entries.values.firstOrNull().orEmpty()
     if (icons.isEmpty()) {
         // Chosen in a menu growing out of the value, the way a forum's sort is
         val menu = rememberMenuTriggerState()

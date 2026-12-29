@@ -275,7 +275,8 @@ object PageTransitions {
         fadeIn(tween(CrossFadeMillis)) togetherWith fadeOut(tween(CrossFadeMillis))
     }
 
-    private const val CrossFadeMillis = 200
+    /** As long as the slowest fade may take (design-system.md §7.2). */
+    private const val CrossFadeMillis = 150
 
     /**
      * Gives a page an opaque background, so the page underneath doesn't show

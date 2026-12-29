@@ -3,12 +3,12 @@
     <string name="title_storage">Storage</string>
     <string name="storage_group_cache">Cache</string>
     <string name="storage_clear_cache">Clear all</string>
+    <string name="storage_clearing">Clearing…</string>
+    <string name="toast_cache_cleared">Cache cleared</string>
     <string name="storage_images">Pictures</string>
     <string name="storage_videos">Videos</string>
     <string name="storage_web">Web pages</string>
     <string name="storage_temporary">Temporary files</string>
-    <string name="storage_clear_cache_confirm">Clear all cache?</string>
-    <string name="storage_clear_cache_note">It is loaded again when needed.</string>
     <string name="storage_clear_message_pictures_confirm">Clear chat pictures?</string>
     <string name="storage_clear_message_pictures_note">The messages stay. Pictures download again when viewed; those whose links have expired can no longer be shown.</string>
     <string name="storage_group_extensions">Smart extensions</string>
@@ -20,7 +20,7 @@
     <string name="storage_region_used">For tap to mask</string>
     <string name="storage_not_downloaded">Not downloaded</string>
     <string name="storage_downloading">Downloading %1$d%%</string>
-    <string name="storage_download_failed">Download failed</string>
+    <string name="storage_download_failed">Couldn\'t download</string>
     <string name="storage_download_confirm">Download %1$s?</string>
     <string name="storage_download_note">About %1$s.</string>
     <string name="storage_download">Download</string>

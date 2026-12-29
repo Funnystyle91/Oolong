@@ -57,13 +57,40 @@ class SearchRepository @Inject constructor(
         if (forumName == null) historyDao.add(uid, keyword, now) else historyDao.addInForum(uid, keyword, forumName, now)
     }
 
-    suspend fun forget(item: SearchHistoryItem) = withContext(io) {
-        if (item.forumName == null) historyDao.delete(item.id) else historyDao.deleteInForum(item.id)
+    /** Deletes [item]'s keyword, and returns what puts it back. */
+    suspend fun forget(item: SearchHistoryItem): Restore = withContext(io) {
+        val uid = owner.uid.value
+        if (item.forumName == null) {
+            val deleted = historyDao.all(uid).filter { it.id == item.id }
+            historyDao.delete(item.id)
+            Restore { historyDao.restore(deleted) }
+        } else {
+            val deleted = historyDao.allInForum(uid, item.forumName).filter { it.id == item.id }
+            historyDao.deleteInForum(item.id)
+            Restore { historyDao.restoreInForum(deleted) }
+        }
     }
 
-    suspend fun clearHistory() = withContext(io) { historyDao.clear(owner.uid.value) }
+    /** Deletes the current account's keywords, and returns what puts them back. */
+    suspend fun clearHistory(): Restore = withContext(io) {
+        val uid = owner.uid.value
+        val deleted = historyDao.all(uid)
+        historyDao.clear(uid)
+        Restore { historyDao.restore(deleted) }
+    }
 
-    suspend fun clearForumHistory(forumName: String) = withContext(io) { historyDao.clearInForum(owner.uid.value, forumName) }
+    /** Deletes the current account's keywords searched for in [forumName], and returns what puts them back. */
+    suspend fun clearForumHistory(forumName: String): Restore = withContext(io) {
+        val uid = owner.uid.value
+        val deleted = historyDao.allInForum(uid, forumName)
+        historyDao.clearInForum(uid, forumName)
+        Restore { historyDao.restoreInForum(deleted) }
+    }
+
+    /** Puts back keywords just deleted. */
+    inner class Restore internal constructor(private val restore: suspend () -> Unit) {
+        suspend operator fun invoke() = withContext(io) { restore() }
+    }
 
     suspend fun forums(keyword: String): SearchMatches<SearchedForum> = withContext(io) {
         val data = remote.forums(keyword)

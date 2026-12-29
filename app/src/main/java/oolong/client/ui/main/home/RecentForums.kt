@@ -1,6 +1,5 @@
 package oolong.client.ui.main.home
 
-import android.os.Build
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.clickable
@@ -17,6 +16,7 @@ import androidx.compose.material.Icon
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -25,11 +25,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -52,6 +51,7 @@ import kotlinx.coroutines.launch
 import oolong.client.R
 import oolong.client.model.VisitedForum
 import oolong.client.ui.designsystem.Avatar
+import oolong.client.ui.designsystem.blurEffect
 import oolong.client.ui.designsystem.rememberHaptics
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.ui.designsystem.theme.Symbols
@@ -61,6 +61,7 @@ import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.PressFeedback
 import oolong.core.designsystem.theme.Spacing
 import oolong.core.designsystem.theme.TextStyles
+import oolong.core.designsystem.theme.pressScale
 
 /**
  * How far the recent forums are opened, from their first row (0) to all of them (1), and the
@@ -147,9 +148,9 @@ class RecentForumsExpansion(private val scope: CoroutineScope) {
         if (extraPx <= 0f || progress > 0f) return
         animation?.cancel()
         animation = scope.launch {
-            animate(0f, (distance.value * density / extraPx).coerceAtMost(0.6f), animationSpec = Motion.morph()) { value, _ -> progress = value }
+            animate(0f, (distance.value * density / extraPx).coerceAtMost(0.6f), animationSpec = Motion.morph(Motion.ProgressThreshold)) { value, _ -> progress = value }
             kotlinx.coroutines.delay(PeekHold)
-            animate(progress, 0f, animationSpec = Motion.dismiss()) { value, _ -> progress = value }
+            animate(progress, 0f, animationSpec = Motion.dismiss(Motion.ProgressThreshold)) { value, _ -> progress = value }
         }
     }
 
@@ -176,7 +177,7 @@ class RecentForumsExpansion(private val scope: CoroutineScope) {
 
     private fun animateTo(target: Float, velocity: Float) {
         animation?.cancel()
-        val spec: AnimationSpec<Float> = if (target > progress) Motion.morph() else Motion.dismiss()
+        val spec: AnimationSpec<Float> = if (target > progress) Motion.morph(Motion.ProgressThreshold) else Motion.dismiss(Motion.ProgressThreshold)
         animation = scope.launch {
             animate(progress, target, velocity, spec) { value, _ -> progress = value.coerceIn(0f, 1.04f) }
             progress = target
@@ -218,7 +219,7 @@ fun RecentForums(
     val reduced = LocalReduceMotion.current
     val rows = visited.take(columns * MaxRows).chunked(columns)
     expansion.canExpand = rows.size > 1
-    val progress = expansion.progress
+    val open by remember(expansion) { derivedStateOf { expansion.open } }
     Column {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -235,14 +236,14 @@ fun RecentForums(
             Header(text = stringResource(R.string.title_history_forum))
             Spacer(modifier = Modifier.weight(1f))
             if (rows.size > 1) {
-                val description = stringResource(if (expansion.open) R.string.desc_collapse_recent_forums else R.string.desc_expand_recent_forums)
+                val description = stringResource(if (open) R.string.desc_collapse_recent_forums else R.string.desc_expand_recent_forums)
                 Icon(
                     imageVector = Symbols.ExpandMore,
                     contentDescription = null,
                     tint = ExtendedTheme.colors.textSecondary,
                     modifier = Modifier
                         .size(20.dp)
-                        .rotate(progress * 180f)
+                        .graphicsLayer { rotationZ = expansion.progress * 180f }
                         .semantics { contentDescription = description },
                 )
             }
@@ -255,32 +256,26 @@ fun RecentForums(
                     .layout { measurable, constraints ->
                         val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = Int.MAX_VALUE))
                         expansion.extraPx = placeable.height.toFloat()
-                        val height = (placeable.height * progress.coerceIn(0f, 1f)).toInt()
+                        val height = (placeable.height * expansion.progress.coerceIn(0f, 1f)).toInt()
                         layout(placeable.width, height) { placeable.place(0, 0) }
                     },
             ) {
                 rows.drop(1).forEachIndexed { index, row ->
-                    // How much of this row is uncovered, by where the opening has got to
-                    val reveal = ((progress * (rows.size - 1)) - index).coerceIn(0f, 1f)
                     TileRow(
                         row,
                         columns,
                         onOpen,
-                        modifier = Modifier
-                            .graphicsLayer {
-                                alpha = reveal
-                                val scale = if (reduced) 1f else lerp(0.92f, 1f, reveal)
-                                scaleX = scale
-                                scaleY = scale
-                                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
-                            }
-                            .then(
-                                if (!reduced && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && reveal < 1f) {
-                                    Modifier.blur(((1f - reveal) * 6f).dp, BlurredEdgeTreatment.Unbounded)
-                                } else {
-                                    Modifier
-                                },
-                            ),
+                        modifier = Modifier.graphicsLayer {
+                            // How much of this row is uncovered, by where the opening has got to
+                            val reveal = ((expansion.progress * (rows.size - 1)) - index).coerceIn(0f, 1f)
+                            alpha = reveal
+                            if (reduced) return@graphicsLayer
+                            val scale = lerp(0.92f, 1f, reveal)
+                            scaleX = scale
+                            scaleY = scale
+                            transformOrigin = TransformOrigin(0.5f, 0f)
+                            renderEffect = blurEffect((1f - reveal) * 6.dp.toPx(), TileMode.Decal)
+                        },
                     )
                 }
             }
@@ -293,12 +288,14 @@ fun RecentForums(
 private fun TileRow(forums: List<VisitedForum>, columns: Int, onOpen: (VisitedForum) -> Unit, modifier: Modifier = Modifier) {
     Row(modifier = modifier.fillMaxWidth().padding(horizontal = Spacing.xs)) {
         forums.forEach { forum ->
+            val press = remember { MutableInteractionSource() }
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
                     .weight(1f)
-                    .clickable { onOpen(forum) }
+                    .pressScale(press)
+                    .clickable(interactionSource = press, indication = PressFeedback.overlay(Corners.lg), role = Role.Button) { onOpen(forum) }
                     .padding(vertical = 6.dp),
             ) {
                 Avatar(data = forum.avatar, size = TileAvatar, contentDescription = null, shape = Corners.lg)

@@ -24,9 +24,14 @@ val HabitSettings = settingsPage(R.string.title_settings_read_habit, HabitSettin
             MainTabs.HOME to R.string.title_main,
             MainTabs.EXPLORE to R.string.title_explore,
             MainTabs.NOTIFICATIONS to R.string.title_notifications,
+            // Hidden, 动态 can't be what the app starts on
+            offered = { tab -> tab != MainTabs.EXPLORE || !stored(SettingKeys.HideExplore) },
         )
         switch(SettingKeys.HideExplore, R.string.title_hide_explore)
-        switch(SettingKeys.FeedAutoRefresh, R.string.title_feed_auto_refresh, summary = { stringResource(id = R.string.summary_feed_auto_refresh) })
+        switch(SettingKeys.FeedAutoRefresh, R.string.title_feed_auto_refresh,
+            summary = { stringResource(id = R.string.summary_feed_auto_refresh) },
+            shown = { !stored(SettingKeys.HideExplore) },
+        )
     }
     group(R.string.settings_group_forum) {
         choice(SettingKeys.DefaultSortType, R.string.title_settings_default_sort_type,
@@ -51,7 +56,7 @@ val HabitSettings = settingsPage(R.string.title_settings_read_habit, HabitSettin
             ThreadSort.OldestFirst.value.toString() to R.string.sort_oldest_first,
             ThreadSort.NewestFirst.value.toString() to R.string.sort_newest_first,
         )
-        switch(SettingKeys.MarkReadThreads, R.string.title_mark_read_threads, enabled = { stored(SettingKeys.KeepHistory) })
+        switch(SettingKeys.MarkReadThreads, R.string.title_mark_read_threads, shown = { stored(SettingKeys.KeepHistory) })
         switch(SettingKeys.HideIpLocation, R.string.title_hide_ip_location)
     }
     group(R.string.settings_group_collected) {

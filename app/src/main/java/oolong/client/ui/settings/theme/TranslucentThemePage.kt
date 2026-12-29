@@ -1,9 +1,11 @@
 package oolong.client.ui.settings.theme
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -48,7 +50,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -80,10 +81,14 @@ import oolong.client.navigation.LocalNavigator
 import oolong.client.navigation.Navigator
 import oolong.client.ui.components.LocalAccount
 import oolong.client.ui.designsystem.BackNavigationIcon
+import oolong.client.ui.designsystem.ChoiceMark
 import oolong.client.ui.designsystem.Dialog
 import oolong.client.ui.designsystem.DialogNegativeButton
 import oolong.client.ui.designsystem.DialogPositiveButton
+import oolong.client.ui.designsystem.Refocus
+import oolong.client.ui.designsystem.Reveal
 import oolong.client.ui.designsystem.Slider
+import oolong.client.ui.designsystem.WavyLoader
 import oolong.client.ui.designsystem.maskTo
 import oolong.client.ui.designsystem.rememberDialogState
 import oolong.client.ui.designsystem.theme.ExtendedTheme
@@ -101,9 +106,11 @@ import oolong.client.ui.thread.PostItem
 import oolong.client.ui.thread.ThreadFloor
 import oolong.client.util.toastShort
 import oolong.core.designsystem.theme.Corners
+import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.PressFeedback
 import oolong.core.designsystem.theme.Radius
 import oolong.core.designsystem.theme.SmoothCornerShape
+import oolong.core.designsystem.theme.pressScale
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -148,7 +155,16 @@ fun TranslucentThemePage(
     }
     val darkText = wallpaper.darkText(lightness)
 
-    val pickImage = rememberWallpaperPicker(source) { sourceVersion++ }
+    // With no picture yet there is nothing to do here but pick one, so it starts with that; and with
+    // none picked, there is nothing to stay for
+    val pickImage = rememberWallpaperPicker(source, onLeft = { if (sourceVersion == 0) navigator.navigateUp() }) { sourceVersion++ }
+    var asked by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (sourceVersion == 0 && !asked) {
+            asked = true
+            pickImage()
+        }
+    }
 
     // Status bar icons follow the preview's text colour while the page is open
     val systemUiController = rememberSystemUiController()
@@ -169,7 +185,7 @@ fun TranslucentThemePage(
                 ) {
                     BackNavigationIcon(onBackPressed = { navigator.navigateUp() })
                     Text(
-                        text = stringResource(id = R.string.title_theme_translucent),
+                        text = stringResource(id = R.string.title_wallpaper_settings),
                         color = ExtendedTheme.colors.text,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
@@ -186,40 +202,43 @@ fun TranslucentThemePage(
                     trailing = { Text(text = "›", color = ExtendedTheme.colors.textSecondary, fontSize = 20.sp) },
                 )
             }
-            if (sourceVersion > 0) {
-                SettingsBlock {
-                    PanelRow(title = stringResource(id = R.string.title_translucent_text_color)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Choice(stringResource(id = R.string.text_color_auto), selected = text == WallpaperText.Auto) { text = WallpaperText.Auto }
-                            Choice(stringResource(id = R.string.light_color), selected = text == WallpaperText.Light) { text = WallpaperText.Light }
-                            Choice(stringResource(id = R.string.dark_color), selected = text == WallpaperText.Dark) { text = WallpaperText.Dark }
+            // Opens once there is an image to set up
+            Reveal(Unit.takeIf { sourceVersion > 0 }) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SettingsBlock {
+                        PanelRow(title = stringResource(id = R.string.title_translucent_text_color)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Choice(stringResource(id = R.string.text_color_auto), selected = text == WallpaperText.Auto) { text = WallpaperText.Auto }
+                                Choice(stringResource(id = R.string.light_color), selected = text == WallpaperText.Light) { text = WallpaperText.Light }
+                                Choice(stringResource(id = R.string.dark_color), selected = text == WallpaperText.Dark) { text = WallpaperText.Dark }
+                            }
                         }
+                        AccentRow(accent, swatches) { accent = it }
+                        SliderRow(
+                            title = stringResource(id = R.string.title_translucent_theme_dim),
+                            value = dim,
+                            range = 0f..TranslucentWallpaper.MAX_DIM,
+                            label = "${(dim * 100).roundToInt()}%",
+                            onChange = { dim = it },
+                        )
+                        var blurDraft by remember(blur) { mutableStateOf(wallpaper.blurPosition) }
+                        SliderRow(
+                            title = stringResource(id = R.string.title_translucent_theme_blur),
+                            value = blurDraft,
+                            range = 0f..1f,
+                            label = "${(blurDraft * 100).roundToInt()}%",
+                            onChange = { blurDraft = it },
+                            // Blurring redraws the image, so only once the thumb is let go
+                            onChangeFinished = { blur = TranslucentWallpaper.blurAt(blurDraft) },
+                        )
                     }
-                    AccentRow(accent, swatches) { accent = it }
-                    SliderRow(
-                        title = stringResource(id = R.string.title_translucent_theme_dim),
-                        value = dim,
-                        range = 0f..TranslucentWallpaper.MAX_DIM,
-                        label = "${(dim * 100).roundToInt()}%",
-                        onChange = { dim = it },
-                    )
-                    var blurDraft by remember(blur) { mutableStateOf(wallpaper.blurPosition) }
-                    SliderRow(
-                        title = stringResource(id = R.string.title_translucent_theme_blur),
-                        value = blurDraft,
-                        range = 0f..1f,
-                        label = "${(blurDraft * 100).roundToInt()}%",
-                        onChange = { blurDraft = it },
-                        // Blurring redraws the image, so only once the thumb is let go
-                        onChangeFinished = { blur = TranslucentWallpaper.blurAt(blurDraft) },
-                    )
-                }
-                ApplyButton(enabled = !applying) {
-                    applying = true
-                    scope.launch {
-                        val applied = context.applyWallpaper(source, wallpaper)
-                        applying = false
-                        if (applied) navigator.navigateUp() else context.toastShort(R.string.text_load_failed)
+                    ApplyButton(applying = applying) {
+                        applying = true
+                        scope.launch {
+                            val applied = context.applyWallpaper(source, wallpaper)
+                            applying = false
+                            if (applied) navigator.navigateUp() else context.toastShort(R.string.text_load_failed)
+                        }
                     }
                 }
             }
@@ -366,14 +385,18 @@ private fun PanelRow(
 @Composable
 private fun Choice(text: String, selected: Boolean, onClick: () -> Unit) {
     val colors = ExtendedTheme.colors
+    val press = remember { MutableInteractionSource() }
+    val ground by animateColorAsState(if (selected) colors.accent else colors.divider, Motion.snap(), label = "choice")
+    val content by animateColorAsState(if (selected) colors.onAccent else colors.textSecondary, Motion.snap(), label = "choiceText")
     Text(
         text = text,
-        color = if (selected) colors.onAccent else colors.textSecondary,
+        color = content,
         fontSize = 14.sp,
         fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
         modifier = Modifier
-            .background(if (selected) colors.accent else colors.divider, SmoothCornerShape.Capsule)
-            .clickable(interactionSource = null, indication = PressFeedback.overlay(SmoothCornerShape.Capsule), onClick = onClick)
+            .pressScale(press)
+            .background(ground, SmoothCornerShape.Capsule)
+            .clickable(interactionSource = press, indication = PressFeedback.overlay(SmoothCornerShape.Capsule), onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 6.dp),
     )
 }
@@ -438,16 +461,18 @@ private fun Swatch(
     content: @Composable BoxScope.() -> Unit = {},
 ) {
     val colors = ExtendedTheme.colors
+    val press = remember { MutableInteractionSource() }
+    val ring by animateColorAsState(if (selected) colors.text else colors.text.copy(alpha = 0f), Motion.snap(), label = "swatchRing")
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
+            .pressScale(press)
             .size(36.dp)
-            .clip(CircleShape)
-            .background(color ?: colors.divider)
-            .border(if (selected) 2.dp else 0.dp, if (selected) colors.text else Color.Transparent, CircleShape)
-            .clickable(onClick = onClick),
+            .background(color ?: colors.divider, CircleShape)
+            .border(2.dp, ring, CircleShape)
+            .clickable(interactionSource = press, indication = PressFeedback.overlay(CircleShape), onClick = onClick),
     ) {
-        if (selected && color != null) Icon(Symbols.Check, contentDescription = null, tint = Color.White)
+        ChoiceMark(selected && color != null) { Icon(Symbols.Check, contentDescription = null, tint = Color.White) }
         content()
     }
 }
@@ -476,33 +501,39 @@ private fun SliderRow(
 }
 
 @Composable
-private fun ApplyButton(enabled: Boolean, onClick: () -> Unit) {
+private fun ApplyButton(applying: Boolean, onClick: () -> Unit) {
     val colors = ExtendedTheme.colors
-    Text(
-        text = stringResource(id = R.string.button_apply),
-        color = colors.onAccent,
-        fontSize = 16.sp,
-        fontWeight = FontWeight.Bold,
-        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+    val press = remember { MutableInteractionSource() }
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
             .padding(horizontal = 16.dp)
             .fillMaxWidth()
-            .background(if (enabled) colors.accent else colors.accent.copy(alpha = 0.5f), SmoothCornerShape.Capsule)
-            .clickable(interactionSource = null, indication = PressFeedback.overlay(SmoothCornerShape.Capsule), enabled = enabled, onClick = onClick)
+            .pressScale(press)
+            .background(colors.accent, SmoothCornerShape.Capsule)
+            .clickable(interactionSource = press, indication = PressFeedback.overlay(SmoothCornerShape.Capsule), enabled = !applying, onClick = onClick)
             .padding(vertical = 14.dp),
-    )
+    ) {
+        Refocus(targetState = applying) {
+            if (it) {
+                WavyLoader(color = colors.onAccent, modifier = Modifier.size(20.dp))
+            } else {
+                Text(text = stringResource(id = R.string.button_apply), color = colors.onAccent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
 }
 
 /**
- * Picks an image and crops it to the screen's shape into [output], then calls [onPicked].
+ * Picks an image and crops it to the screen's shape into [output], then calls [onPicked], or [onLeft] if none was.
  * Returns what starts it.
  */
 @Composable
-private fun rememberWallpaperPicker(output: File, onPicked: () -> Unit): () -> Unit {
+private fun rememberWallpaperPicker(output: File, onLeft: () -> Unit, onPicked: () -> Unit): () -> Unit {
     val context = LocalContext.current
     val editor = LocalImageEditor.current
     val pickLauncher = rememberLauncherForActivityResult(PickMediasContract) { uris ->
-        val picked = uris.firstOrNull() ?: return@rememberLauncherForActivityResult
+        val picked = uris.firstOrNull() ?: return@rememberLauncherForActivityResult onLeft()
         val metrics = context.resources.displayMetrics
         val request = CropRequest(
             source = picked,
@@ -511,7 +542,7 @@ private fun rememberWallpaperPicker(output: File, onPicked: () -> Unit): () -> U
             maxWidth = metrics.widthPixels,
             quality = 95,
         )
-        editor?.open(request) { written -> if (written) onPicked() }
+        editor?.open(request) { written -> if (written) onPicked() else onLeft() }
     }
     return { pickLauncher.launch(1) }
 }

@@ -28,7 +28,10 @@ import oolong.client.data.error.TiebaNotLoggedInException
 import oolong.client.data.error.getErrorCode
 import oolong.client.data.error.getErrorMessage
 import oolong.client.data.error.isNetworkError
+import oolong.client.data.error.isSignedOut
 import oolong.client.data.error.isUnexpectedError
+import oolong.client.navigation.LocalNavigator
+import oolong.client.navigation.LoginKey
 import oolong.client.ui.designsystem.Button
 import oolong.client.ui.designsystem.DecorativeLottie
 import oolong.client.ui.designsystem.adaptive.LocalWindowSizeClass
@@ -103,11 +106,24 @@ fun StateScreenScope.ErrorScreen(
     actions: @Composable (ColumnScope.() -> Unit) = {},
 ) {
     error?.let {
+        // Only what a lost connection stopped, which its coming back mends
+        RetryOnReconnect(enabled = showReload && canReload && it.isNetworkError(), onRetry = { reload() })
+        // Without an account, or with a login that ran out, loading again can't mend it, but
+        // signing in does, and the page then loads by itself
+        val signedOut = it.isSignedOut()
+        val needsLogin = signedOut || it is TiebaNotLoggedInException
+        if (needsLogin && canReload) OnLogin { reload() }
         ErrorTipScreen(
             error = it,
             modifier = modifier,
             actions = {
-                if (showReload && canReload) {
+                if (needsLogin) {
+                    val navigator = LocalNavigator.current
+                    Button(onClick = { navigator.navigate(LoginKey) }) {
+                        Text(text = stringResource(id = if (signedOut) R.string.button_log_in_again else R.string.button_login))
+                    }
+                }
+                if (showReload && canReload && !needsLogin) {
                     Button(onClick = { reload() }) {
                         Text(text = stringResource(id = R.string.btn_reload))
                     }
@@ -230,7 +246,7 @@ fun ErrorTipScreen(
                     }
 
                     ErrorType.SERVER -> {
-                        val errorCodeText = "($errorCode)".takeIf { errorCode != null }.orEmpty()
+                        val errorCodeText = " ($errorCode)".takeIf { errorCode != null }.orEmpty()
                         Text(text = "$errorMessage$errorCodeText")
                     }
 

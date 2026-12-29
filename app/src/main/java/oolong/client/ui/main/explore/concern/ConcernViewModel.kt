@@ -20,6 +20,7 @@ import oolong.client.arch.Pager
 import oolong.client.arch.PagerState
 import oolong.client.arch.query.QueryClient
 import oolong.client.arch.query.pager
+import oolong.client.arch.tellFailedRefresh
 import oolong.client.data.block.BlockMemo
 import oolong.client.data.block.BlockRuleSource
 import oolong.client.data.explore.ExploreRepository
@@ -85,6 +86,9 @@ class ConcernViewModel @Inject constructor(
                 }
             }
             repository.followedUsersThreads(pageTag)
-        }.also { pager.value = it }
+        }.also {
+            it.state.tellFailedRefresh(viewModelScope, messages)
+            pager.value = it
+        }
     }
 }

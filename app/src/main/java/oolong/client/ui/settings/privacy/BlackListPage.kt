@@ -1,5 +1,6 @@
 package oolong.client.ui.settings.privacy
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -25,7 +27,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import oolong.client.R
 import oolong.client.arch.Actions
 import oolong.client.arch.LoadStatus
@@ -55,6 +61,7 @@ import oolong.client.ui.designsystem.motionItem
 import oolong.client.ui.designsystem.states.StateScreen
 import oolong.client.ui.designsystem.theme.ExtendedTheme
 import oolong.client.util.StringUtil
+import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.Spacing
 import oolong.core.designsystem.theme.TextStyles
 import javax.inject.Inject
@@ -68,6 +75,11 @@ class BlackListViewModel @Inject constructor(
     private val users = pager(initialKey = 1, itemKey = { it: BlackedUser -> it.user.id }) { page -> repository.blackList(page) }
     private val actions = Actions(viewModelScope)
 
+    private val _leaving = MutableStateFlow(emptySet<Long>())
+
+    /** Those being taken off the list, until the server answers. */
+    val leaving = _leaving.asStateFlow()
+
     val state: StateFlow<PagerState<BlackedUser>> = users.state
 
     init {
@@ -78,11 +90,30 @@ class BlackListViewModel @Inject constructor(
 
     fun loadMore() = users.loadMore()
 
-    /** Lifts every bar on [blacked] and takes them off the list. */
+    /** Lifts every bar on [blacked] and takes them off the list, and offers to put them back. */
     fun remove(blacked: BlackedUser) = actions.launch("remove-${blacked.user.id}") {
+        val place = users.state.value.items.indexOfFirst { it.user.id == blacked.user.id }
+        if (place < 0) return@launch
+        _leaving.update { it + blacked.user.id }
         runCatching { repository.setBlack(blacked.user.id, BlackSettings(follow = false, interact = false, chat = false)) }
-            .onSuccess { users.update { list -> list.filterNot { it.user.id == blacked.user.id } } }
+            .onSuccess {
+                users.update { list -> list.filterNot { it.user.id == blacked.user.id } }
+                viewModelScope.launch {
+                    if (messages.ask(R.string.toast_black_removed, R.string.button_undo)) putBack(blacked, place)
+                }
+            }
             .onFailure { messages.showError(R.string.toast_remove_black_failed, it) }
+        _leaving.update { it - blacked.user.id }
+    }
+
+    private suspend fun putBack(blacked: BlackedUser, place: Int) {
+        runCatching { repository.setBlack(blacked.user.id, blacked.settings) }
+            .onSuccess {
+                users.update { list ->
+                    if (list.any { it.user.id == blacked.user.id }) list else list.toMutableList().apply { add(place.coerceAtMost(size), blacked) }
+                }
+            }
+            .onFailure { messages.showError(R.string.toast_black_save_failed, it) }
     }
 }
 
@@ -92,6 +123,7 @@ fun BlackListPage(
     viewModel: BlackListViewModel = hiltViewModel(),
 ) {
     val list by viewModel.state.collectAsStateWithLifecycle()
+    val leaving by viewModel.leaving.collectAsStateWithLifecycle()
     GlassScaffold(
         backgroundColor = Color.Transparent,
         topBar = {
@@ -128,6 +160,7 @@ fun BlackListPage(
                             blacked = blacked,
                             onOpen = { navigator.navigate(UserProfileKey(blacked.user.id)) },
                             onRemove = { viewModel.remove(blacked) },
+                            leaving = blacked.user.id in leaving,
                             modifier = Modifier.motionItem(this),
                         )
                     }
@@ -140,7 +173,9 @@ fun BlackListPage(
 
 /** One user: avatar, name, what they are barred from, and lifting it. */
 @Composable
-private fun BlackedRow(blacked: BlackedUser, onOpen: () -> Unit, onRemove: () -> Unit, modifier: Modifier = Modifier) {
+private fun BlackedRow(blacked: BlackedUser, onOpen: () -> Unit, onRemove: () -> Unit, leaving: Boolean, modifier: Modifier = Modifier) {
+    // Dimmed at once, as the server takes a moment to let it go
+    val shown = animateFloatAsState(if (leaving) LeavingAlpha else 1f, Motion.settle(Motion.ProgressThreshold), label = "leaving")
     val settings = blacked.settings
     val bars = listOfNotNull(
         stringResource(id = R.string.black_list_follow).takeIf { settings.follow },
@@ -151,6 +186,7 @@ private fun BlackedRow(blacked: BlackedUser, onOpen: () -> Unit, onRemove: () ->
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onOpen)
+            .graphicsLayer { alpha = shown.value }
             .padding(start = Spacing.md, end = Spacing.sm, top = Spacing.sm, bottom = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
@@ -174,8 +210,11 @@ private fun BlackedRow(blacked: BlackedUser, onOpen: () -> Unit, onRemove: () ->
                 )
             }
         }
-        SecondaryButton(onClick = onRemove, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
+        SecondaryButton(onClick = onRemove, enabled = !leaving, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
             Text(text = stringResource(id = R.string.btn_remove_black), style = TextStyles.label)
         }
     }
 }
+
+/** How far a row dims while it is taken off its list. */
+internal const val LeavingAlpha = 0.4f

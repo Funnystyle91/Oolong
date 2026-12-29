@@ -3,9 +3,9 @@ package oolong.client.ui.main.user
 import android.graphics.Typeface
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.VisibilityThreshold
-import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,7 +39,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -103,6 +105,7 @@ import oolong.client.util.StringUtil
 import oolong.core.designsystem.theme.Corners
 import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.PressFeedback
+import oolong.core.designsystem.theme.pressScale
 
 @Composable
 private fun StatCardPlaceholder(modifier: Modifier = Modifier) {
@@ -132,9 +135,9 @@ private fun StatCard(
     onOpenPosts: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val postNum by animateIntAsState(targetValue = account.postNum?.toIntOrNull() ?: 0, animationSpec = Motion.settle())
-    val fansNum by animateIntAsState(targetValue = account.fansNum?.toIntOrNull() ?: 0, animationSpec = Motion.settle())
-    val concernNum by animateIntAsState(targetValue = account.concernNum?.toIntOrNull() ?: 0, animationSpec = Motion.settle())
+    val postNum = account.postNum?.toIntOrNull() ?: 0
+    val fansNum = account.fansNum?.toIntOrNull() ?: 0
+    val concernNum = account.concernNum?.toIntOrNull() ?: 0
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
@@ -241,16 +244,18 @@ private fun StatCardItem(
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
         horizontalAlignment = Alignment.Start,
     ) {
-        Text(
-            text = "$statNum",
-            fontSize = 28.sp,
-            lineHeight = 28.sp,
-            fontFamily = rememberStatNumerals(),
-            color = ExtendedTheme.colors.text,
-            style = LocalTextStyle.current.copy(
-                lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
-            ),
-        )
+        Refocus(targetState = statNum, contentAlignment = Alignment.CenterStart) { shown ->
+            Text(
+                text = "$shown",
+                fontSize = 28.sp,
+                lineHeight = 28.sp,
+                fontFamily = rememberStatNumerals(),
+                color = ExtendedTheme.colors.text,
+                style = LocalTextStyle.current.copy(
+                    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
+                ),
+            )
+        }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = statText,
@@ -307,10 +312,12 @@ private fun EntryBlock(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val interactions = remember { MutableInteractionSource() }
     Column(
         modifier = modifier
+            .pressScale(interactions)
             .background(ExtendedTheme.colors.inset, Corners.lg)
-            .clickable(interactionSource = null, indication = PressFeedback.overlay(Corners.lg), role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = interactions, indication = PressFeedback.overlay(Corners.lg), role = Role.Button, onClick = onClick)
             .heightIn(min = 92.dp)
             .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.SpaceBetween,
@@ -319,15 +326,17 @@ private fun EntryBlock(
         Spacer(modifier = Modifier.height(10.dp))
         Column {
             Text(text = text, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = ExtendedTheme.colors.text, maxLines = 1)
-            Text(
-                // Kept even when empty, so the two blocks stay the same height
-                text = detail.orEmpty(),
-                fontSize = 12.sp,
-                lineHeight = 17.sp,
-                color = ExtendedTheme.colors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            // Kept even when empty, so the two blocks stay the same height
+            Refocus(targetState = detail.orEmpty(), contentAlignment = Alignment.CenterStart) { shown ->
+                Text(
+                    text = shown,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    color = ExtendedTheme.colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -450,8 +459,10 @@ fun UserScreen(
                         }
                     )
                     // The mask goes on and off as a switch does, not swapped in one frame
+                    val feedback = LocalHapticFeedback.current
                     ProvideContentColor(color = ExtendedTheme.colors.topBarContent) {
                         IconButton(onClick = {
+                            if (keepsHistory) feedback.performHapticFeedback(if (incognito) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
                             if (!keepsHistory) {
                                 historyOffHint = true
                             } else if (incognito) {
@@ -512,7 +523,7 @@ fun UserScreen(
                                     }
                                     .padding(horizontal = 16.dp, vertical = 16.dp),
                                 userName = shown.nameShow ?: shown.name,
-                                userIntro = shown.intro ?: stringResource(id = R.string.tip_no_intro),
+                                userIntro = shown.intro?.takeIf(String::isNotBlank) ?: stringResource(id = R.string.tip_no_intro),
                                 avatar = StringUtil.getAvatarUrl(shown.portrait),
                             )
                             StatCard(

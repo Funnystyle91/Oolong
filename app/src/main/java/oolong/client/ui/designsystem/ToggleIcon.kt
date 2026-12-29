@@ -57,7 +57,8 @@ fun ToggleIcon(
     }
     // With motion reduced the two only cross-fade
     val reduced = LocalReduceMotion.current
-    Box(modifier = modifier) {
+    // Whatever size it is given goes to the icons, as to the single one before
+    Box(modifier = modifier, propagateMinConstraints = true) {
         Icon(
             imageVector = off,
             contentDescription = if (checked) null else contentDescription,

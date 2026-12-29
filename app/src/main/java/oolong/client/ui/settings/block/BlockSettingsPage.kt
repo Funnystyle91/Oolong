@@ -41,6 +41,8 @@ class BlockState(
     val viewModel: BlockSettingsViewModel,
     /** How many rules are on, null until counted. */
     val activeRules: Int?,
+    /** Whether there are rules at all, on or not. */
+    val hasRules: Boolean,
     val spoilerDialog: DialogState,
     val exporter: ManagedActivityResultLauncher<String, android.net.Uri?>,
     val importer: ManagedActivityResultLauncher<Array<String>, android.net.Uri?>,
@@ -53,9 +55,11 @@ object BlockSettings : SettingsPage<BlockState>(R.string.title_block_settings, B
     override fun rememberState(): BlockState {
         val viewModel: BlockSettingsViewModel = hiltViewModel()
         val activeRules by viewModel.activeRules.collectAsStateWithLifecycle()
+        val hasRules by viewModel.hasRules.collectAsStateWithLifecycle()
         return BlockState(
             viewModel = viewModel,
             activeRules = activeRules,
+            hasRules = hasRules,
             spoilerDialog = rememberDialogState(),
             exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> uri?.let(viewModel::export) },
             importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(viewModel::import) },
@@ -69,6 +73,7 @@ object BlockSettings : SettingsPage<BlockState>(R.string.title_block_settings, B
             title = { Text(text = stringResource(id = R.string.settings_block_spoiler)) },
             confirmText = stringResource(id = R.string.button_block_7_days),
             onConfirm = state.viewModel::blockSpoiler,
+            canConfirm = { it.isNotBlank() },
         ) {
             Text(text = stringResource(id = R.string.settings_block_spoiler_hint))
         }
@@ -109,7 +114,7 @@ object BlockSettings : SettingsPage<BlockState>(R.string.title_block_settings, B
             link(R.string.title_block_rules, to = BlockListKey, value = {
                 activeRules?.let { pluralStringResource(id = R.plurals.rules_count, count = it, it) }.orEmpty()
             })
-            action(R.string.settings_block_export, onClick = { state.exporter.launch(BackupFileName) })
+            action(R.string.settings_block_export, shown = { hasRules }, onClick = { state.exporter.launch(BackupFileName) })
             action(
                 R.string.settings_block_import,
                 onClick = { state.importer.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },

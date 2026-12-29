@@ -13,10 +13,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.ContentAlpha
@@ -454,10 +454,9 @@ fun TabClickMenu(
             animationSpec = if (selected) Motion.fadeIn() else Motion.fadeOut(),
             label = "ArrowIndicatorAlpha",
         )
-        // The arrow takes room only while the tab is chosen, so other tabs keep their usual width
-        // The snap spring overshoots: a width going to none would dip below zero
-        val arrowWidthAnimated by animateDpAsState(if (selected) ArrowSize else 0.dp, Motion.snap(), label = "ArrowWidth")
-        val arrowWidth = arrowWidthAnimated.coerceAtLeast(0.dp)
+        // The arrow takes room only while the tab is chosen, so other tabs keep their usual width;
+        // the row eases to its new width as it does for a name that changes
+        val arrowWidth = if (selected) ArrowSize else 0.dp
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -472,8 +471,9 @@ fun TabClickMenu(
                 imageVector = Symbols.ArrowDropDown,
                 contentDescription = null,
                 modifier = Modifier
-                    .requiredWidth(arrowWidth)
-                    .height(ArrowSize)
+                    .width(arrowWidth)
+                    .wrapContentWidth(Alignment.Start, unbounded = true)
+                    .size(ArrowSize)
                     .rotate(rotate)
                     .alpha(alpha)
             )

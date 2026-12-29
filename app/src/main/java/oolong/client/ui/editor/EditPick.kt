@@ -45,6 +45,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import oolong.client.R
 import oolong.client.media.automask.AutoMask
 import oolong.client.media.automask.AutoMaskDownload
 import oolong.client.media.automask.AutoMaskFiles
@@ -53,6 +54,7 @@ import oolong.client.media.automask.PrivacyRules
 import oolong.client.ui.designsystem.AuroraState
 import oolong.client.ui.designsystem.auroraColor
 import oolong.client.ui.designsystem.drawAuroraLight
+import oolong.client.util.toastShort
 import oolong.core.designsystem.theme.LocalReduceMotion
 import oolong.core.designsystem.theme.Motion
 import kotlin.math.sign
@@ -77,6 +79,7 @@ internal fun rememberAutoMaskFiles(): AutoMaskFiles {
 internal fun TapToHide(state: EditorState, files: AutoMaskFiles) {
     val download by files.download.collectAsState()
     val view = LocalView.current
+    val context = LocalContext.current
     val density = LocalDensity.current
     var prepared by remember(state.renderer) { mutableStateOf<AutoMask.Prepared?>(null) }
     LaunchedEffect(state.maskPicking, download) {
@@ -90,6 +93,7 @@ internal fun TapToHide(state: EditorState, files: AutoMaskFiles) {
             if (e is CancellationException) throw e
             // Left to boxing by hand, as before it was chosen
             Log.w("TapToHide", "could not look the picture over", e)
+            context.toastShort(R.string.editor_pick_error)
             state.maskPicking = false
             state.maskShape = MaskShape.Rect
         }
@@ -163,10 +167,16 @@ internal fun TapToHide(state: EditorState, files: AutoMaskFiles) {
                     }
                     details + CodeFinder.find(picture).map { Rect(it.left, it.top, it.right, it.bottom) }
                 }
-                state.spotted = boxes.map(EditorState::Spotted)
+                // With nothing found there is nothing to choose from, and tapping goes on as before
+                if (boxes.isEmpty()) {
+                    context.toastShort(R.string.editor_pick_spotted_none)
+                } else {
+                    state.spotted = boxes.map(EditorState::Spotted)
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.w("TapToHide", "could not look for private details", e)
+                context.toastShort(R.string.editor_pick_error)
             } finally {
                 state.spotting = false
             }

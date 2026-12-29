@@ -7,11 +7,17 @@ import android.content.Intent
 import android.net.Uri
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -34,7 +40,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.CircularProgressIndicator
 import androidx.compose.material.Icon
 import androidx.compose.material.Text
@@ -42,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -72,6 +79,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -116,16 +124,18 @@ import oolong.client.media.download
 import oolong.client.media.image.rememberImageDownloadProgress
 import oolong.client.model.ThreadPicture
 import oolong.client.navigation.MaxReadingWidth
+import oolong.client.ui.components.RetryOnReconnect
 import oolong.client.ui.components.dimFilter
+import oolong.client.ui.components.isPictureOffline
 import oolong.client.ui.components.nightImageDim
-import oolong.client.ui.designsystem.ContextMenuItem
 import oolong.client.ui.designsystem.IconButton
 import oolong.client.ui.designsystem.MediaGlassActions
 import oolong.client.ui.designsystem.MediaGlassIconButton
 import oolong.client.ui.designsystem.MediaGlassPill
 import oolong.client.ui.designsystem.ProvideMediaGlass
+import oolong.client.ui.designsystem.Refocus
 import oolong.client.ui.designsystem.ThresholdHaptics
-import oolong.client.ui.designsystem.clickMenu
+import oolong.client.ui.designsystem.WavyLoader
 import oolong.client.ui.designsystem.rememberHaptics
 import oolong.client.ui.designsystem.theme.Symbols
 import oolong.client.ui.designsystem.window.FullColorWindow
@@ -134,6 +144,8 @@ import oolong.client.ui.editor.EditRequest
 import oolong.client.ui.editor.EditorPlace
 import oolong.client.ui.editor.LocalImageEditor
 import oolong.client.ui.editor.rememberAutoMaskFiles
+import oolong.client.ui.videoview.MediaFailure
+import oolong.client.ui.videoview.SaveAction
 import oolong.client.util.TiebaUtil
 import oolong.client.util.toastShort
 import oolong.core.designsystem.theme.Corners
@@ -207,10 +219,15 @@ internal fun PhotoViewerOverlay(viewer: PhotoViewer, opening: PhotoOpening, orig
 
         val glass = rememberHazeState()
         val view = LocalView.current
+        val feedback = LocalHapticFeedback.current
         val autoMask = rememberAutoMaskFiles()
         val text = remember { PhotoTextState(context, autoMask, scope) }
         val zoomStates = remember { mutableStateMapOf<Int, CoilZoomState>() }
         val loadedKeys = remember { mutableStateMapOf<String, MemoryCache.Key>() }
+        // The pictures that couldn't be loaded and why, by url, and how often each was asked for again
+        val failures = remember { mutableStateMapOf<String, Throwable>() }
+        val attempts = remember { mutableStateMapOf<String, Int>() }
+        val savingUrls by ImageUtil.savingUrls.collectAsStateWithLifecycle()
         // The pager reads its pages, their keys and their pictures from this one state, so that
         // they agree while more pictures arrive
         val pagedPictures by rememberUpdatedState(pictures)
@@ -441,7 +458,10 @@ internal fun PhotoViewerOverlay(viewer: PhotoViewer, opening: PhotoOpening, orig
                             ?: opening.thumbnail.takeIf { picture.picId == openedItem?.picId },
                         zoomState = zoomState,
                         tall = tall,
+                        attempt = attempts[picture.originUrl] ?: 0,
+                        onFailed = { failures[picture.originUrl] = it },
                         onLoaded = { key, hdr ->
+                            failures.remove(picture.originUrl)
                             loadedKeys[picture.picId] = key
                             hdrPictures[picture.picId] = hdr
                         },
@@ -450,6 +470,8 @@ internal fun PhotoViewerOverlay(viewer: PhotoViewer, opening: PhotoOpening, orig
                             // Picking text, a tap picks a line or leaves; otherwise it clears the picture
                             if (text.url == picture.originUrl) {
                                 if (share == null || !text.selectLineAt(share)) text.stop()
+                            } else if (text.waiting != null) {
+                                text.stop()
                             } else if (!text.active) {
                                 hidden = if (hidden == null) HiddenBy.Tap else null
                             }
@@ -461,7 +483,7 @@ internal fun PhotoViewerOverlay(viewer: PhotoViewer, opening: PhotoOpening, orig
                             }
                         },
                         handles = if (text.url == picture.originUrl) {
-                            Modifier.selectionHandles(text, display = { zoomState.displayIn(container) }, view = view)
+                            Modifier.selectionHandles(text, display = { zoomState.displayIn(container) }, haptics = feedback)
                         } else Modifier,
                         overlay = {
                             if (text.url == picture.originUrl) {
@@ -501,9 +523,32 @@ internal fun PhotoViewerOverlay(viewer: PhotoViewer, opening: PhotoOpening, orig
             }
         }
 
+        // Over the picture rather than on it, for its glass to see it; gone while the page turns
+        val failure = current?.originUrl?.let { failures[it] }
+            ?.takeIf { phase == Phase.Open && !dragging && !text.active && !pagerState.isScrollInProgress }
+        val failedDim by animateFloatAsState(if (failure != null) 0.35f else 0f, Motion.settle(), label = "failedDim")
+        Box(modifier = Modifier.fillMaxSize().drawBehind { if (failedDim > 0f) drawRect(Color.Black.copy(alpha = failedDim)) })
+        ProvideMediaGlass(glass) {
+            Refocus(targetState = failure, modifier = Modifier.align(Alignment.Center)) { shown ->
+                if (shown != null) {
+                    val retry = retry@{
+                        val url = current?.originUrl ?: return@retry
+                        failures.remove(url)
+                        attempts[url] = (attempts[url] ?: 0) + 1
+                    }
+                    val offline = shown.isPictureOffline()
+                    RetryOnReconnect(enabled = offline, onRetry = retry)
+                    MediaFailure(
+                        message = stringResource(if (offline) R.string.error_network else R.string.photo_load_failed),
+                        action = stringResource(R.string.button_retry),
+                        onAction = retry,
+                    )
+                }
+            }
+        }
         val chrome by animateFloatAsState(
-            targetValue = if (phase == Phase.Open && !dragging && !text.active && hidden == null) 1f else 0f,
-            animationSpec = if (phase == Phase.Open && !dragging && hidden == null) Motion.fadeIn() else Motion.fadeOut(),
+            targetValue = if (phase == Phase.Open && !text.active && hidden == null) 1f else 0f,
+            animationSpec = if (phase == Phase.Open && !text.active && hidden == null) Motion.fadeIn() else Motion.fadeOut(),
             label = "chrome",
         )
         val editor = LocalImageEditor.current
@@ -534,16 +579,17 @@ internal fun PhotoViewerOverlay(viewer: PhotoViewer, opening: PhotoOpening, orig
                     }
                 },
                 onShare = { share(context, current.originUrl) },
+                saving = current.originUrl in savingUrls,
                 onSave = { ImageUtil.download(context, current.originUrl) },
                 onCopyLink = { TiebaUtil.copyText(context, current.originUrl) },
                 // Not offered where the models cannot run
-                onExtract = if (text.supported) {
+                onExtract = if (text.supported && current.originUrl !in failures) {
                     {
-                        if (text.download.value == AutoMaskDownload.Ready) text.start(current.originUrl, null, onMissed = { context.toastShort(R.string.photo_no_text) })
+                        if (text.download.value == AutoMaskDownload.Ready) text.start(current.originUrl, null)
                         else text.startAfterDownload(current.originUrl)
                     }
                 } else null,
-                onEdit = {
+                onEdit = if (current.originUrl in failures) null else ({
                     // The edited picture goes to the gallery once done
                     val output = File(context.cacheDir, "edited/${UUID.randomUUID()}.jpg")
                     // Out of the picture as shown; back into it only if nothing was saved, for the
@@ -553,8 +599,9 @@ internal fun PhotoViewerOverlay(viewer: PhotoViewer, opening: PhotoOpening, orig
                     editor?.open(EditRequest(current.originUrl.toUri(), output), from = { place }, back = { written -> place.takeUnless { written } }) { written ->
                         if (written) ImageUtil.saveToGallery(context, output)
                     }
-                },
-                modifier = Modifier.graphicsLayer { alpha = chrome },
+                }),
+                // Dragged, it fades with the picture's distance and comes back as it springs back
+                modifier = Modifier.graphicsLayer { alpha = chrome * dragFade },
             )
         }
         // Always there, so the bar comes and goes in place of the actions rather than popping
@@ -574,6 +621,9 @@ private fun Photo(
     placeholder: MemoryCache.Key?,
     zoomState: CoilZoomState,
     tall: TallPictures,
+    /** How often it was asked for again after failing; one more loads it anew. */
+    attempt: Int,
+    onFailed: (Throwable) -> Unit,
     onLoaded: (key: MemoryCache.Key, hdr: Boolean) -> Unit,
     onTap: (Offset) -> Unit,
     onLongPress: (Offset) -> Unit,
@@ -581,10 +631,10 @@ private fun Photo(
     overlay: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    var loading by remember(picture.originUrl) { mutableStateOf(true) }
+    var loading by remember(picture.originUrl, attempt) { mutableStateOf(true) }
     val progress by rememberImageDownloadProgress(picture.originUrl)
     // Made once: the placeholder only matters until the picture is in
-    val request = remember(picture.originUrl) { request(context, picture.originUrl, placeholder) }
+    val request = remember(picture.originUrl, attempt) { request(context, picture.originUrl, placeholder) }
     // The picture's own taps and long presses go by time alone, so a drag nothing takes, as one
     // up or across a picture that can't move that way, would end as a tap or hold as a long press
     var moved by remember { mutableStateOf(false) }
@@ -618,33 +668,46 @@ private fun Photo(
         }
         val container = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
         val column = readColumn(container, aspect, with(LocalDensity.current) { MaxReadingWidth.toPx() }, tall)
-        CoilZoomAsyncImage(
-            model = request,
-            contentDescription = null,
-            // A mouse wheel zooms, as pinching does
-            modifier = if (column < container.width) {
-                Modifier.fillMaxHeight().width(with(LocalDensity.current) { column.toDp() })
-            } else {
-                Modifier.fillMaxSize()
-            }.mouseZoom(zoomState.zoomable),
-            zoomState = zoomState,
-            onTap = { if (!moved) onTap(it) },
-            onLongPress = { if (!moved) onLongPress(it) },
-            onState = { state ->
-                loading = state is AsyncImagePainter.State.Loading
-                if (state is AsyncImagePainter.State.Success) {
-                    val hdr = (state.result.image as? BitmapImage)?.bitmap?.isHdr() == true
-                    state.result.memoryCacheKey?.let { onLoaded(it, hdr) }
-                }
-            },
-        )
+        // Asked for again, the same picture is a request no different from the last
+        key(attempt) {
+            CoilZoomAsyncImage(
+                model = request,
+                contentDescription = null,
+                // A mouse wheel zooms, as pinching does
+                modifier = if (column < container.width) {
+                    Modifier.fillMaxHeight().width(with(LocalDensity.current) { column.toDp() })
+                } else {
+                    Modifier.fillMaxSize()
+                }.mouseZoom(zoomState.zoomable),
+                zoomState = zoomState,
+                onTap = { if (!moved) onTap(it) },
+                onLongPress = { if (!moved) onLongPress(it) },
+                onState = { state ->
+                    loading = state is AsyncImagePainter.State.Loading
+                    if (state is AsyncImagePainter.State.Success) {
+                        val hdr = (state.result.image as? BitmapImage)?.bitmap?.isHdr() == true
+                        state.result.memoryCacheKey?.let { onLoaded(it, hdr) }
+                    }
+                    if (state is AsyncImagePainter.State.Error) onFailed(state.result.throwable)
+                },
+            )
+        }
         overlay()
-        if (loading && placeholder == null) {
-            val fraction = progress
-            if (fraction != null) {
-                CircularProgressIndicator(progress = fraction, color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(40.dp))
-            } else {
-                CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(40.dp))
+        AnimatedVisibility(
+            visible = loading && placeholder == null,
+            enter = fadeIn(Motion.fadeIn()),
+            exit = fadeOut(Motion.fadeOut()),
+        ) {
+            // Once how much is in is known, the wave gives way to a ring that fills smoothly
+            val filled by animateFloatAsState(progress ?: 0f, Motion.settle(Motion.ProgressThreshold), label = "loaded")
+            var known by remember { mutableStateOf(false) }
+            if (progress != null) known = true
+            Refocus(targetState = known) { ring ->
+                if (ring) {
+                    CircularProgressIndicator(progress = filled, color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(40.dp))
+                } else {
+                    WavyLoader(color = Color.White, modifier = Modifier.size(40.dp))
+                }
             }
         }
     }
@@ -674,7 +737,7 @@ private const val FloorCloseDelayMillis = 280L
 
 /**
  * Which picture of how many, who posted it with what they wrote, and what can be done with it:
- * editing, picking its text, sharing and saving it, and copying its link behind a menu.
+ * editing, picking its text, copying its link, sharing and saving it.
  */
 @Composable
 private fun PhotoChrome(
@@ -687,9 +750,12 @@ private fun PhotoChrome(
     onClose: () -> Unit,
     onFloor: () -> Unit,
     onShare: () -> Unit,
+    /** Whether it is being saved, which its button then shows. */
+    saving: Boolean,
     onSave: () -> Unit,
     onCopyLink: () -> Unit,
-    onEdit: () -> Unit,
+    /** Null where there is no picture to edit or read. */
+    onEdit: (() -> Unit)?,
     onExtract: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -731,13 +797,25 @@ private fun PhotoChrome(
                 .padding(start = 16.dp, end = 16.dp, top = 40.dp, bottom = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (picture.author != null || picture.text != null) {
+            // On to a picture with other words, one fades into the other as their room changes
+            AnimatedContent(
+                targetState = Caption(picture.author, picture.text, floor, hasFloor),
+                transitionSpec = {
+                    fadeIn(Motion.fadeIn()) togetherWith fadeOut(Motion.fadeOut()) using SizeTransform(clip = false) { _, _ -> Motion.settle(IntSize.VisibilityThreshold) }
+                },
+                contentAlignment = Alignment.BottomCenter,
+                label = "caption",
+            ) { said ->
+                if (said.author == null && said.text == null) {
+                    Box(modifier = Modifier.fillMaxWidth())
+                    return@AnimatedContent
+                }
                 // As wide as text is read at most, centred over the actions: in a wide window a
                 // caption held to the left edge sat apart from both the picture and its actions
                 Column(modifier = Modifier.widthIn(max = MaxReadingWidth).fillMaxWidth().padding(bottom = 12.dp)) {
-                    var expanded by remember(picture.picId) { mutableStateOf(false) }
+                    var expanded by remember { mutableStateOf(false) }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        picture.author?.let {
+                        said.author?.let {
                             Text(
                                 text = it,
                                 color = Color.White,
@@ -748,9 +826,9 @@ private fun PhotoChrome(
                                 modifier = Modifier.weight(1f, fill = false),
                             )
                         }
-                        if (hasFloor) FloorLink(floor, onFloor, modifier = Modifier.padding(start = if (picture.author != null) 8.dp else 0.dp))
+                        if (said.hasFloor) FloorLink(said.floor, onFloor, modifier = Modifier.padding(start = if (said.author != null) 8.dp else 0.dp))
                     }
-                    picture.text?.let {
+                    said.text?.let {
                         Text(
                             text = it,
                             color = Color.White.copy(alpha = 0.85f),
@@ -770,25 +848,18 @@ private fun PhotoChrome(
                 }
             }
             MediaGlassActions {
-                PhotoAction(Symbols.Edit, stringResource(id = R.string.editor_edit_picture), onEdit)
+                if (onEdit != null) PhotoAction(Symbols.Edit, stringResource(id = R.string.editor_edit_picture), onEdit)
                 if (onExtract != null) PhotoAction(Symbols.DocumentScanner, stringResource(id = R.string.photo_extract_text), onExtract)
+                PhotoAction(Symbols.Link, stringResource(id = R.string.title_copy_link), onCopyLink)
                 PhotoAction(Symbols.Share, stringResource(id = R.string.title_share_pic), onShare)
-                PhotoAction(Symbols.Download, stringResource(id = R.string.desc_download_pic), onSave)
-                val copyLink = stringResource(id = R.string.title_copy_link)
-                // What is done less often, behind one button
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickMenu(items = { listOf(ContextMenuItem(Symbols.Link, copyLink, onClick = onCopyLink)) }),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(imageVector = Symbols.MoreHoriz, contentDescription = stringResource(id = R.string.photo_more), tint = Color.White, modifier = Modifier.size(22.dp))
-                }
+                SaveAction(saving = if (saving) -1f else null, description = stringResource(id = R.string.desc_download_pic), onClick = onSave)
             }
         }
     }
 }
+
+/** What stands over the actions: who posted the picture, what they wrote, and the floor it is on. */
+private data class Caption(val author: String?, val text: String?, val floor: Int?, val hasFloor: Boolean)
 
 @Composable
 private fun PhotoAction(icon: ImageVector, description: String, onClick: () -> Unit) {

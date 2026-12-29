@@ -8,7 +8,8 @@ data class ForumRuleDetail(
     val title: String,
     val publishTime: String,
     val preface: String,
-    val author: ForumRuleAuthor,
+    /** Who set the rules; null when the forum has no moderator. */
+    val author: ForumRuleAuthor?,
     val rules: ImmutableList<ForumRuleItem>,
 )
 

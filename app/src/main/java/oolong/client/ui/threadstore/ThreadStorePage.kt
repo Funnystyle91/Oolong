@@ -165,13 +165,13 @@ fun ThreadStoreScreen(
                         key = { it.threadId }
                     ) { thread ->
                         // Taken out at once, it waits dimmed for the server, then goes, or comes back
-                        val dim by animateFloatAsState(if (thread.threadId in removing) RemovingAlpha else 1f, Motion.settle(), label = "removing")
+                        val dim = animateFloatAsState(if (thread.threadId in removing) RemovingAlpha else 1f, Motion.settle(), label = "removing")
                         StoreItem(
                             info = thread,
                             onUserClick = { thread.author?.let(onOpenUser) },
                             onClick = { onOpen(thread) },
                             onDelete = { onRemove(thread) },
-                            modifier = Modifier.motionItem(this).graphicsLayer { alpha = dim },
+                            modifier = Modifier.motionItem(this).graphicsLayer { alpha = dim.value },
                         )
                     }
                     loadMoreFooter(list.append, list.hasMore, onLoadMore)
@@ -195,14 +195,13 @@ private fun StoreItem(
     val textMeasurer = rememberTextMeasurer()
     val unstore = stringResource(id = R.string.title_collect_on)
     Box(
-        modifier = Modifier.longPressMenu(
+        modifier = modifier.longPressMenu(
             items = { listOf(ContextMenuItem(Symbols.BookmarkRemove, unstore, onClick = onDelete)) },
             onClick = onClick,
         ),
     ) {
         Column(
-            modifier = modifier
-                .padding(16.dp),
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             UserHeader(

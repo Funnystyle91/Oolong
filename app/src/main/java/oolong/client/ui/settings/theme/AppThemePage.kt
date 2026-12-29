@@ -4,12 +4,14 @@ import android.content.Context
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -82,6 +84,7 @@ import oolong.client.navigation.LocalNavigator
 import oolong.client.navigation.Navigator
 import oolong.client.navigation.ProvideNavigator
 import oolong.client.navigation.TranslucentThemeKey
+import oolong.client.ui.designsystem.ChoiceMark
 import oolong.client.ui.designsystem.ContextMenuItem
 import oolong.client.ui.designsystem.Dialog
 import oolong.client.ui.designsystem.DialogNegativeButton
@@ -117,6 +120,7 @@ import oolong.core.designsystem.theme.Corners
 import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.PressFeedback
 import oolong.core.designsystem.theme.SmoothCornerShape
+import oolong.core.designsystem.theme.pressScale
 import java.io.File
 
 /** What the theme page shows its choices with: the theme as set, the colours of each, and the wallpaper. */
@@ -261,31 +265,35 @@ private val LowerRightHalf = GenericShape { size, _ ->
 @Composable
 internal fun RowScope.AppearanceOption(name: String, selected: Boolean, onClick: () -> Unit, preview: @Composable BoxScope.() -> Unit) {
     val colors = ExtendedTheme.colors
+    val press = remember { MutableInteractionSource() }
+    val ring by animateColorAsState(if (selected) colors.emphasis else colors.emphasis.copy(alpha = 0f), Motion.snap(), label = "optionRing")
+    val nameColor by animateColorAsState(if (selected) colors.text else colors.textSecondary, Motion.snap(), label = "optionName")
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .weight(1f)
-            .clickable(interactionSource = null, indication = PressFeedback.overlay(SmoothCornerShape(16.dp)), onClickLabel = name, onClick = onClick)
+            .pressScale(press)
+            .clickable(interactionSource = press, indication = PressFeedback.overlay(SmoothCornerShape(16.dp)), onClickLabel = name, onClick = onClick)
             .padding(bottom = 8.dp),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(9f / 17f)
-                .border(2.dp, if (selected) colors.emphasis else Color.Transparent, SmoothCornerShape(16.dp))
+                .border(2.dp, ring, SmoothCornerShape(16.dp))
                 .padding(4.dp)
                 .border(1.dp, colors.divider, Corners.md)
                 .maskTo(Corners.md),
         ) {
             preview()
-            if (selected) SelectedBadge(modifier = Modifier.align(Alignment.TopEnd).padding(6.dp))
+            ChoiceMark(selected, modifier = Modifier.align(Alignment.TopEnd).padding(6.dp)) { SelectedBadge() }
         }
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = name,
             fontSize = 13.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) colors.text else colors.textSecondary,
+            color = nameColor,
         )
     }
 }
@@ -503,28 +511,30 @@ private fun RowScope.Swatch(
     icon: (@Composable () -> Unit)? = null,
 ) {
     val colors = ExtendedTheme.colors
+    val press = remember { MutableInteractionSource() }
+    val ring by animateColorAsState(if (selected) colors.emphasis else colors.emphasis.copy(alpha = 0f), Motion.snap(), label = "swatchRing")
+    val nameColor by animateColorAsState(if (selected) colors.text else colors.textSecondary, Motion.snap(), label = "swatchName")
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .weight(1f)
-            .clickable(interactionSource = null, indication = PressFeedback.overlay(Corners.md), onClickLabel = name, onClick = onClick)
+            .pressScale(press)
+            .clickable(interactionSource = press, indication = PressFeedback.overlay(Corners.md), onClickLabel = name, onClick = onClick)
             .padding(vertical = 8.dp),
     ) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(52.dp)
-                .border(2.dp, if (selected) colors.emphasis else Color.Transparent, CircleShape)
+                .border(2.dp, ring, CircleShape)
                 .padding(4.dp)
                 .background(fill, CircleShape)
                 // Keeps the black swatch apart from a dark background
                 .border(1.dp, colors.divider, CircleShape),
         ) {
             CompositionLocalProvider(LocalContentColor provides content) {
-                when {
-                    selected -> Icon(Symbols.Check, contentDescription = null, modifier = Modifier.size(20.dp))
-                    icon != null -> icon()
-                }
+                if (icon != null) ChoiceMark(!selected) { icon() }
+                ChoiceMark(selected) { Icon(Symbols.Check, contentDescription = null, modifier = Modifier.size(20.dp)) }
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
@@ -533,7 +543,7 @@ private fun RowScope.Swatch(
             fontSize = 12.sp,
             maxLines = 1,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            color = if (selected) colors.text else colors.textSecondary,
+            color = nameColor,
         )
     }
 }

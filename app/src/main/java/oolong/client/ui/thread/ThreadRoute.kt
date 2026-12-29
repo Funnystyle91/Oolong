@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -48,6 +49,7 @@ import oolong.client.ui.components.LocalCopySheets
 import oolong.client.ui.designsystem.AppToast
 import oolong.client.ui.designsystem.ConfirmDialog
 import oolong.client.ui.designsystem.MyBackHandler
+import oolong.client.ui.designsystem.glideToItem
 import oolong.client.ui.designsystem.rememberDialogState
 import oolong.client.ui.photoview.LocalPhotoFloors
 import oolong.client.ui.photoview.PhotoFloors
@@ -59,6 +61,7 @@ import oolong.client.ui.reply.rememberReplyChromeState
 import oolong.client.ui.reply.rememberReplyComposer
 import oolong.client.util.TiebaUtil
 import oolong.client.util.toastShort
+import oolong.core.designsystem.theme.LocalReduceMotion
 
 /**
  * The thread page: connects [ThreadScreen] to its view model, navigation and the things only a
@@ -105,6 +108,7 @@ fun ThreadRoute(
         }
     }
     val resources = LocalResources.current
+    val reduced by rememberUpdatedState(LocalReduceMotion.current)
     LaunchedEffect(viewModel) {
         var scrolling: Job? = null
         viewModel.effect.collect { effect ->
@@ -114,7 +118,7 @@ fun ThreadRoute(
                 ThreadEffect.ScrollToFirstReply -> {
                     scrolling?.cancel()
                     scrolling = launch {
-                        listState.scrollOnceShown(viewModel.state, itemsAfter = 1) { state ->
+                        listState.scrollOnceShown(viewModel.state, itemsAfter = 1, go = { listState.glideToItem(it, reduced) }) { state ->
                             FIRST_REPLY_INDEX.takeIf { state.thread != null && state.posts.items.isNotEmpty() }
                         }
                     }
@@ -141,6 +145,8 @@ fun ThreadRoute(
         if (offeredStoreUpdate || from != ThreadPageFrom.FROM_STORE || extra !is ThreadPageFromStoreExtra) {
             return@LaunchedEffect
         }
+        // Offered once there is a thread to go on in
+        viewModel.state.first { it.thread != null }
         offeredStoreUpdate = true
         val load = AppToast.ask(
             resources.getString(R.string.message_store_thread_update, extra.maxFloor),
@@ -153,18 +159,15 @@ fun ThreadRoute(
     // Kept with the dialog, which is shown again after the page is made anew, so it never asks about no floor
     var storeMarkPostId by rememberSaveable { mutableStateOf<Long?>(null) }
     var storeMarkFloor by rememberSaveable { mutableIntStateOf(0) }
-    // Only a stored thread may ask about its store mark on leaving; any other leaves by the navigation's
-    // own back, so the gesture peeks
-    MyBackHandler(enabled = chrome.surface == ChromeSurface.None && state.thread?.isStored == true) {
-        val update = viewModel.storeMarkUpdate()
-        if (update != null) {
-            storeMarkPostId = update.id
-            storeMarkFloor = update.floor
-            storeMarkDialog.show()
-        } else {
-            navigator.navigateUp()
-        }
+    fun leave() {
+        val update = viewModel.storeMarkUpdate() ?: return navigator.navigateUp()
+        storeMarkPostId = update.id
+        storeMarkFloor = update.floor
+        storeMarkDialog.show()
     }
+    // Only a stored thread asks about its store mark on leaving; any other leaves by the navigation's
+    // own back, so the gesture peeks
+    MyBackHandler(enabled = chrome.surface == ChromeSurface.None && state.thread?.isStored == true, onBack = ::leave)
     ConfirmDialog(
         dialogState = storeMarkDialog,
         onConfirm = { storeMarkPostId?.let(viewModel::leaveUpdatingStoreMark) ?: navigator.navigateUp() },
@@ -225,21 +228,14 @@ fun ThreadRoute(
             if (current.query.offline && event.needsServer) {
                 context.toastShort(R.string.offline_unavailable)
             } else when (event) {
-                ThreadEvent.Back -> navigator.navigateUp()
+                ThreadEvent.Back -> leave()
                 ThreadEvent.Refresh -> viewModel.refresh()
                 ThreadEvent.Retry -> viewModel.retry()
                 ThreadEvent.LoadMore -> viewModel.loadMore()
                 ThreadEvent.LoadLatest -> viewModel.loadLatest()
                 ThreadEvent.LoadPrevious -> viewModel.loadPrevious()
-                is ThreadEvent.SetSeeLz -> {
-                    if (event.seeLz != current.query.seeLz) listState.keepRepliesStart()
-                    viewModel.setSeeLz(event.seeLz)
-                }
-
-                is ThreadEvent.SetSort -> {
-                    if (event.sort != current.query.sort) listState.keepRepliesStart()
-                    viewModel.setSort(event.sort)
-                }
+                is ThreadEvent.SetSeeLz -> viewModel.setSeeLz(event.seeLz)
+                is ThreadEvent.SetSort -> viewModel.setSort(event.sort)
 
                 ThreadEvent.OpenReader -> navigator.navigate(
                     ReaderKey(
@@ -345,6 +341,7 @@ fun ThreadRoute(
                 ThreadEvent.StoreAtLastRead -> viewModel.addStore()
                 ThreadEvent.RemoveStore -> viewModel.removeStore()
                 is ThreadEvent.DeletePost -> viewModel.deletePost(event.post)
+                is ThreadEvent.DeleteSubPost -> viewModel.deleteSubPost(event.post, event.subPost)
                 ThreadEvent.DeleteThread -> viewModel.deleteThread()
                 is ThreadEvent.ReadUpTo -> viewModel.onReadUpTo(event.postId)
             }
@@ -386,7 +383,7 @@ private fun LazyListState.isWhereRepliesComeIn(state: ThreadState, except: Long)
 }
 
 /**
- * Scrolls to the item [indexIn] finds, once the list shows it and [itemsAfter] more. A scroll
+ * Goes to the item [indexIn] finds, by [go], once the list shows it and [itemsAfter] more. A scroll
  * asked for comes with the page that brought what it scrolls to, ahead of the state and the list
  * that show that page; one made at once would find the item missing, or stop short at the end of
  * a list too short yet to bring it to the top. Gives up after a while, as when the page never
@@ -395,11 +392,12 @@ private fun LazyListState.isWhereRepliesComeIn(state: ThreadState, except: Long)
 private suspend fun LazyListState.scrollOnceShown(
     state: Flow<ThreadState>,
     itemsAfter: Int = 0,
+    go: suspend (index: Int) -> Unit = { scrollToItem(it) },
     indexIn: (ThreadState) -> Int?,
 ): Boolean = withTimeoutOrNull(SCROLL_WAIT_MILLIS) {
     val index = state.mapNotNull(indexIn).first()
     snapshotFlow { layoutInfo.totalItemsCount }.first { it > index + itemsAfter }
-    scrollToItem(index)
+    go(index)
     true
 } ?: false
 

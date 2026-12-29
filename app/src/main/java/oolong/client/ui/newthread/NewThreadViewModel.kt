@@ -19,7 +19,6 @@ import oolong.client.data.draft.DraftBlock
 import oolong.client.data.draft.DraftContent
 import oolong.client.data.draft.DraftPicture
 import oolong.client.data.draft.DraftRepository
-import oolong.client.data.error.getErrorCode
 import oolong.client.data.post.CaptchaAnswer
 import oolong.client.data.post.NewThread
 import oolong.client.data.post.PostRepository
@@ -38,9 +37,9 @@ sealed interface NewThreadError {
     /** The server wants the account verified first; with [canVerify], by a captcha done in the app. */
     data class Verification(val canVerify: Boolean) : NewThreadError
 
-    data class Upload(val message: String) : NewThreadError
+    data class Upload(val cause: Throwable) : NewThreadError
 
-    data class Send(val code: Int, val message: String) : NewThreadError
+    data class Send(val cause: Throwable) : NewThreadError
 
     /** No answer came, and the thread was not found among the account's: it may be sent again. */
     data object Unknown : NewThreadError
@@ -112,6 +111,14 @@ class NewThreadViewModel @Inject constructor(
     /** The captcha the last send ran into, while it waits on it. */
     private var waiting: Pair<String, VerificationChallenge.Captcha>? = null
 
+    private val _captchas = Channel<CaptchaKey>(Channel.CONFLATED)
+
+    /** The captcha the thread sent just ran into, once each, to open right away. */
+    val captchas: Flow<CaptchaKey> = _captchas.receiveAsFlow()
+
+    /** The pictures uploaded last, by the forum, the pictures and whether they went as they are. */
+    private var uploaded: Pair<Triple<String, List<String>, Boolean>, List<String>>? = null
+
     init {
         viewModelScope.launch {
             CaptchaResults.results.collect { passed ->
@@ -171,13 +178,17 @@ class NewThreadViewModel @Inject constructor(
         val content = if (images.isEmpty()) {
             body.content(emptyMap())
         } else {
+            val original = _state.value.originalImages
             _state.update { it.copy(uploading = true) }
             val pictures = try {
-                repository.uploadPictures(thread.forumName, images.map { it.uri }, original = _state.value.originalImages)
+                // Sent again after only the text failed, the pictures are up already
+                val upload = Triple(thread.forumName, images.map { it.uri }, original)
+                uploaded?.takeIf { it.first == upload }?.second
+                    ?: repository.uploadPictures(thread.forumName, upload.second, original).also { uploaded = upload to it }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                _state.update { it.copy(error = NewThreadError.Upload(e.message.orEmpty())) }
+                _state.update { it.copy(error = NewThreadError.Upload(e)) }
                 null
             } finally {
                 _state.update { it.copy(uploading = false) }
@@ -203,6 +214,7 @@ class NewThreadViewModel @Inject constructor(
             val page = (e.challenge as? VerificationChallenge.Captcha)?.takeIf { it.inApp }
             waiting = page?.let { UUID.randomUUID().toString() to it }
             _state.update { it.copy(sending = false, error = NewThreadError.Verification(canVerify = page != null)) }
+            captcha()?.let { _captchas.trySend(it) }
         } catch (e: PostResultUnknownException) {
             _state.update { it.copy(sending = false, checking = true) }
             val found = runCatching { repository.findPosted(thread, since) }.getOrNull()
@@ -212,7 +224,7 @@ class NewThreadViewModel @Inject constructor(
                 _posted.send(found)
             }
         } catch (e: Throwable) {
-            _state.update { it.copy(sending = false, error = NewThreadError.Send(e.getErrorCode(), e.message.orEmpty())) }
+            _state.update { it.copy(sending = false, error = NewThreadError.Send(e)) }
         }
     }
 }

@@ -78,8 +78,10 @@ fun SegmentedControl(
     // Where the pill is, in options; follows the finger while held
     val position = remember { Animatable(selected.toFloat(), Motion.ProgressThreshold) }
     var holding by remember { mutableStateOf(false) }
-    LaunchedEffect(selected, holding) {
-        if (!holding) position.animateTo(selected.toFloat(), Motion.snap())
+    // Chosen from elsewhere. The gesture moves the pill itself, at the speed it was thrown, which
+    // starting over from here would lose
+    LaunchedEffect(selected) {
+        if (!holding && position.targetValue != selected.toFloat()) position.animateTo(selected.toFloat(), Motion.snap())
     }
     val held by animateFloatAsState(
         targetValue = if (holding) 1f else 0f,
@@ -119,9 +121,9 @@ fun SegmentedControl(
                     )
                 }
                 .pointerInput(count) {
-                    val width = (size.width - inset * 2) / count
-                    fun optionAt(x: Float) = ((x - inset) / width - 0.5f).coerceIn(0f, (count - 1).toFloat())
                     awaitEachGesture {
+                        val width = (size.width - inset * 2) / count
+                        fun optionAt(x: Float) = ((x - inset) / width - 0.5f).coerceIn(0f, (count - 1).toFloat())
                         val down = awaitFirstDown(requireUnconsumed = false)
                         holding = true
                         scope.launch { position.animateTo(optionAt(down.position.x).roundToInt().toFloat(), Motion.snap()) }
@@ -142,7 +144,11 @@ fun SegmentedControl(
                                 }
                                 holding = false
                                 if (target != currentSelected) currentOnSelect(target)
-                                scope.launch { position.animateTo(target.toFloat(), Motion.snap(), initialVelocity = speed) }
+                                scope.launch {
+                                    position.animateTo(target.toFloat(), Motion.snap(), initialVelocity = speed)
+                                    // Not taken up, as when the choice was refused
+                                    if (currentSelected != target) position.animateTo(currentSelected.toFloat(), Motion.snap())
+                                }
                                 return@awaitEachGesture
                             }
                             if (change.isConsumed) break
@@ -165,6 +171,7 @@ fun SegmentedControl(
                         }
                         // Taken by a scroll, or let go elsewhere: the pill goes back
                         holding = false
+                        scope.launch { position.animateTo(currentSelected.toFloat(), Motion.snap()) }
                     }
                 }
                 .padding(TrackInset),

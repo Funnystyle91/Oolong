@@ -186,6 +186,21 @@ class ForumViewModelTest {
     }
 
     @Test
+    fun `an order that can't be loaded goes back to the one shown`() = runTest {
+        coEvery { remote.page(any(), any(), any(), any(), any(), any(), any(), any(), any()) } returns frsPage() andThenThrows IOException()
+        val viewModel = createViewModel()
+        runCurrent()
+
+        viewModel.setSort(ForumSort.POST_TIME)
+        runCurrent()
+
+        assertEquals(ForumSort.REPLY_TIME, viewModel.state.value.sortType)
+        assertEquals(listOf(1L), viewModel.state.value.list(ForumTab.Latest).items.map { it.thread.id })
+        assertEquals(ForumSort.REPLY_TIME, sorts["吧名"])
+        assertEquals(listOf(R.string.toast_refresh_failed), shown)
+    }
+
+    @Test
     fun `choosing a class reloads the good threads of it`() = runTest {
         respond(frsPage())
         val viewModel = createViewModel()

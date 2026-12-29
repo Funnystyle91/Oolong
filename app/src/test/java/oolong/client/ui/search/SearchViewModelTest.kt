@@ -109,6 +109,22 @@ class SearchViewModelTest {
     }
 
     @Test
+    fun `an order that can't be loaded goes back to the one shown`() = runTest {
+        coEvery { repository.threads("k", SearchOrder.Newest, 1) } returns Page(listOf(post(1)))
+        coEvery { repository.threads("k", SearchOrder.Relevant, 1) } throws IOException()
+        val viewModel = createViewModel()
+        viewModel.search("k")
+        viewModel.open(SearchTab.Threads)
+        runCurrent()
+
+        viewModel.setOrder(SearchOrder.Relevant)
+        runCurrent()
+
+        assertEquals(SearchOrder.Newest, viewModel.state.value.order)
+        assertEquals(listOf(1L), viewModel.state.value.threads.items.map { it.threadId })
+    }
+
+    @Test
     fun `a failed reload keeps what was found`() = runTest {
         coEvery { repository.forums("k") } returns SearchMatches(forum("k")) andThenThrows IOException()
         val viewModel = createViewModel()

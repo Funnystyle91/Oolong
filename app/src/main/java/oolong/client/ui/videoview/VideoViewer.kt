@@ -163,7 +163,7 @@ class VideoViewer internal constructor(private val context: Context) {
                 saving.remove(video.key)
                 val app = this@VideoViewer.context
                 if (saved != null) {
-                    app.toastShort(app.getString(R.string.toast_photo_saved, saved))
+                    app.toastShort(R.string.toast_photo_saved)
                 } else {
                     app.toastShort(R.string.video_save_failed)
                 }

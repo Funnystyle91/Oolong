@@ -20,6 +20,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -70,6 +71,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -78,9 +80,11 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.lerp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.getSystemService
@@ -104,6 +108,7 @@ import oolong.client.model.PhotoViewData
 import oolong.client.model.PicItem
 import oolong.client.ui.components.ErrorTipScreen
 import oolong.client.ui.components.ErrorType
+import oolong.client.ui.components.RetryOnReconnect
 import oolong.client.ui.components.TipScreen
 import oolong.client.ui.designsystem.AccompanistWebChromeClient
 import oolong.client.ui.designsystem.AccompanistWebViewClient
@@ -132,6 +137,7 @@ import oolong.client.ui.photoview.LocalPhotoViewer
 import oolong.client.util.TiebaUtil
 import oolong.client.util.findActivity
 import oolong.client.util.toastShort
+import oolong.core.designsystem.theme.LocalReduceMotion
 import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.SmoothCornerShape
 import oolong.core.designsystem.theme.TextStyles
@@ -189,6 +195,7 @@ internal fun WebPageScaffold(
         derivedStateOf { state.errorsForCurrentRequest.firstOrNull { it.isPageFailure() }?.error }
     }
     val menus = LocalContextMenus.current
+    val reduced = LocalReduceMotion.current
     val targetMenu = rememberTargetMenu()
     val askDownload = rememberDownloadAsk()
     // Immersive: how far the page has pushed the bar up, going up after it
@@ -288,7 +295,8 @@ internal fun WebPageScaffold(
                 .pageScroll(scrollable = null) { 0 }
                 // Stepped back behind the overlay: smaller, rounded and dimmed
                 .graphicsLayer {
-                    val r = recede()
+                    // With motion reduced only the dimming tells the overlay apart
+                    val r = if (reduced) 0f else recede()
                     val scale = 1f - RecedeScale * r
                     scaleX = scale
                     scaleY = scale
@@ -393,6 +401,7 @@ private fun PageError(error: WebResourceError, onReload: () -> Unit) {
         }
     }
     if (offline) {
+        RetryOnReconnect(enabled = true, onRetry = onReload)
         ErrorTipScreen(errorType = ErrorType.NETWORK, errorMessage = "", actions = reload)
         return
     }
@@ -524,7 +533,7 @@ private fun AddressCapsule(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (host.isEmpty()) titleLine(title) else Reveal(title.takeIf { it.isNotEmpty() }) { titleLine(it) }
+        if (host.isEmpty()) titleLine(title) else Reveal(title.takeIf { it.isNotEmpty() }, contentKey = { it }) { titleLine(it) }
         if (host.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (insecure) {
@@ -544,11 +553,12 @@ private fun AddressCapsule(
                         maxLines = 1,
                     )
                 }
-                val alone = title.isEmpty()
+                // Steps back from the title's place as the title opens above it
+                val under by animateFloatAsState(if (title.isEmpty()) 0f else 1f, Motion.settle(Motion.ProgressThreshold), label = "host")
                 Text(
                     text = host,
-                    style = if (alone) TextStyles.label else TextStyles.footnote,
-                    color = if (alone) colors.topBarContent else colors.topBarContentSecondary,
+                    style = lerp(TextStyles.label, TextStyles.footnote, under),
+                    color = lerp(colors.topBarContent, colors.topBarContentSecondary, under),
                     maxLines = 1,
                     overflow = TextOverflow.StartEllipsis,
                 )
@@ -658,17 +668,18 @@ private fun rememberTargetMenu(): (PageTarget) -> List<ContextMenuItem> {
 @Composable
 private fun rememberDownloadAsk(): (url: String, userAgent: String?, cookie: String?, disposition: String?, mimeType: String?, length: Long, onAnswered: () -> Unit) -> Unit {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val title = stringResource(id = R.string.web_download_title)
     val download = stringResource(id = R.string.web_download)
     val cancel = stringResource(id = R.string.button_cancel)
     val started = stringResource(id = R.string.web_download_started)
-    return remember(context) {
+    return remember(context, resources) {
         { url, userAgent, cookie, disposition, mimeType, length, onAnswered ->
             val fileName = URLUtil.guessFileName(url, disposition, mimeType)
-            val size = if (length > 0) "（${Formatter.formatShortFileSize(context, length)}）" else ""
+            val name = if (length > 0) resources.getString(R.string.web_download_file, fileName, Formatter.formatShortFileSize(context, length)) else fileName
             AppDialogs.show(
                 AppDialog.Message(
-                    message = fileName + size,
+                    message = name,
                     title = title,
                     confirm = download,
                     onConfirm = {
@@ -676,8 +687,7 @@ private fun rememberDownloadAsk(): (url: String, userAgent: String?, cookie: Str
                             cookie?.let { put("Cookie", it) }
                             userAgent?.let { put("User-Agent", it) }
                         }
-                        FileUtil.downloadBySystem(context, FileUtil.FILE_TYPE_DOWNLOAD, url, fileName, headers, mimeType)
-                        context.toastShort(started)
+                        FileUtil.downloadBySystem(context, FileUtil.FILE_TYPE_DOWNLOAD, url, fileName, headers, mimeType) { context.toastShort(started) }
                         onAnswered()
                     },
                     cancel = cancel,

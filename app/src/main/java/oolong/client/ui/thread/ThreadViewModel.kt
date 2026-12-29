@@ -52,6 +52,7 @@ import oolong.client.arch.query.Loads
 import oolong.client.arch.query.QueryClient
 import oolong.client.arch.query.QueryPager
 import oolong.client.arch.query.withLatestEntities
+import oolong.client.arch.tellFailedRefresh
 import oolong.client.data.block.BlockMemo
 import oolong.client.data.block.BlockPlace
 import oolong.client.data.block.BlockRuleSource
@@ -76,6 +77,7 @@ import oolong.client.data.thread.ThreadSort
 import oolong.client.data.thread.ThreadSortDefault
 import oolong.client.data.thread.Threads
 import oolong.client.data.thread.orWithoutPick
+import oolong.client.data.thread.without
 import oolong.client.model.Post
 import oolong.client.model.PostContent
 import oolong.client.model.SubPost
@@ -323,6 +325,7 @@ class ThreadViewModel @AssistedInject constructor(
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ThreadState(query.value))
 
     init {
+        lists.flatMapLatest { it.state }.tellFailedRefresh(viewModelScope, messages)
         lists.flatMapLatest { it.loads }.onEach(::onLoads).launchIn(viewModelScope)
         // Back from the reader, the page follows to where the reading stopped
         readerPositions.left(args.threadId).onEach(::showPost).launchIn(viewModelScope)
@@ -374,7 +377,7 @@ class ThreadViewModel @AssistedInject constructor(
 
     /** Pulling up past the end: looks for replies newer than the last one loaded. */
     fun loadLatest() {
-        val last = posts.state.value.items.lastOrNull() ?: return
+        val last = posts.state.value.items.lastOrNull() ?: return refresh()
         if (sort.newReplies != NewReplies.AtEnd) return
         posts.loadMore(from = ThreadCursor.After(last.id))
     }
@@ -488,37 +491,39 @@ class ThreadViewModel @AssistedInject constructor(
     fun addStore(post: Post? = findPost(readUpTo.value)) = actions.launch("store") {
         val thread = meta.value.page?.thread ?: return@launch
         val mark = post ?: meta.value.page?.firstPost ?: return@launch
+        // Shown at once, and taken back if the server turns it down
+        updateThread { it.copy(storeMarkPostId = mark.id) }
         runCatching { repository.addStore(thread.id, mark.id) }
-            .onSuccess {
-                updateThread { it.copy(storeMarkPostId = mark.id) }
-                messages.show(R.string.message_add_favorite_success, mark.floor)
+            .onSuccess { messages.show(R.string.message_add_favorite_success, mark.floor) }
+            .onFailure { e ->
+                updateThread { it.copy(storeMarkPostId = thread.storeMarkPostId) }
+                messages.showError(R.string.message_add_favorite_failure, e)
             }
-            .onFailure { messages.showError(R.string.message_add_favorite_failure, it) }
     }
 
     fun removeStore() = actions.launch("store") {
         val page = meta.value.page ?: return@launch
+        updateThread { it.copy(storeMarkPostId = null) }
         runCatching { repository.removeStore(page.thread.id, page.thread.forum.id, page.tbs) }
-            .onSuccess {
-                updateThread { it.copy(storeMarkPostId = null) }
-                messages.show(R.string.message_remove_favorite_success)
+            .onSuccess { messages.show(R.string.message_remove_favorite_success) }
+            .onFailure { e ->
+                updateThread { it.copy(storeMarkPostId = page.thread.storeMarkPostId) }
+                messages.showError(R.string.delete_store_failure, e)
             }
-            .onFailure { messages.showError(R.string.delete_store_failure, it) }
     }
 
     /** The post the store mark would move to on leaving, or null when there is nothing to update. */
     fun storeMarkUpdate(): Post? {
         val thread = meta.value.page?.thread ?: return null
         val post = findPost(readUpTo.value) ?: return null
-        return post.takeIf { thread.isStored && thread.storeMarkPostId != post.id && post.floor > 0 }
+        return post.takeIf { thread.isStored && !args.offline && thread.storeMarkPostId != post.id && post.floor > 0 }
     }
 
     /** Leaves the thread, moving the store mark to the post [postId] on the way out. */
     fun leaveUpdatingStoreMark(postId: Long) {
-        val threadId = meta.value.page?.thread?.id ?: return
         // The page closes right away, so the request must not be tied to it
         applicationScope.launch {
-            runCatching { repository.addStore(threadId, postId) }
+            runCatching { repository.addStore(args.threadId, postId) }
                 .onSuccess { messages.show(R.string.message_update_collect_mark_success) }
                 .onFailure { messages.showError(R.string.message_update_collect_mark_failed, it) }
         }
@@ -531,6 +536,31 @@ class ThreadViewModel @AssistedInject constructor(
         runCatching { repository.deletePost(page.thread, post.id, ownPost = own, tbs = page.tbs) }
             .onSuccess {
                 posts.update { items -> items.filterNot { it.id == post.id } }
+                client.update(Threads, page.thread.id) { it.copy(replyCount = (it.replyCount - 1).coerceAtLeast(0)) }
+                messages.show(R.string.toast_delete_success)
+            }
+            .onFailure { messages.showError(R.string.toast_delete_failure, it) }
+    }
+
+    /** Deletes [subPost] from the replies inside [post]. */
+    fun deleteSubPost(post: Post, subPost: SubPost) = actions.launch("delete-${subPost.id}") {
+        val page = meta.value.page ?: return@launch
+        val own = subPost.author.id == page.viewer.user?.id
+        runCatching { repository.deletePost(page.thread.forum, page.thread.id, subPost.id, ownPost = own, isSubPost = true, tbs = page.tbs) }
+            .onSuccess {
+                client.update(Posts, post.id) { it.without(subPost.id) }
+                opened.update { floors ->
+                    val floor = floors[post.id] ?: return@update floors
+                    val shown = floor.subPosts().take(floor.shown).count { it.id != subPost.id }
+                    floors.put(
+                        post.id,
+                        floor.copy(
+                            preview = floor.preview.filterNot { it.id == subPost.id },
+                            fetched = floor.fetched.filterNot { it.id == subPost.id },
+                            shown = shown,
+                        ),
+                    )
+                }
                 messages.show(R.string.toast_delete_success)
             }
             .onFailure { messages.showError(R.string.toast_delete_failure, it) }
@@ -540,7 +570,10 @@ class ThreadViewModel @AssistedInject constructor(
         val page = meta.value.page ?: return@launch
         val own = page.thread.author.id == page.viewer.user?.id
         runCatching { repository.deleteThread(page.thread, ownThread = own, tbs = page.tbs) }
-            .onSuccess { effects.send(ThreadEffect.NavigateUp) }
+            .onSuccess {
+                messages.show(R.string.toast_delete_success)
+                effects.send(ThreadEffect.NavigateUp)
+            }
             .onFailure { messages.showError(R.string.toast_delete_failure, it) }
     }
 
@@ -585,7 +618,10 @@ class ThreadViewModel @AssistedInject constructor(
     private fun onReplySent(newPostId: Long, inPost: Long? = null) {
         repository.changed(args.threadId)
         knownReplies.update { if (it < 0) it else it + 1 }
-        if (inPost != null) return reloadPost(inPost)
+        if (inPost != null) {
+            reloadPost(inPost)
+            return showInOpened(inPost, newPostId)
+        }
         when (sort.newReplies) {
             NewReplies.AtTop -> loadPrevious()
 
@@ -619,6 +655,22 @@ class ThreadViewModel @AssistedInject constructor(
                 val reloaded = page.posts.items.firstOrNull { it.id == postId } ?: return@onSuccess
                 client.update(Posts, postId) { reloaded }
             }
+    }
+
+    /** Adds the user's new reply [subPostId] to floor [postId] where that is open to its last reply. */
+    private fun showInOpened(postId: Long, subPostId: Long) {
+        val floor = opened.value[postId]?.takeIf { it.next == null && !it.loading } ?: return
+        val forumId = meta.value.page?.thread?.forum?.id ?: return
+        actions.launch("open-$postId") {
+            runCatching { repository.floor(args.threadId, postId, forumId, FloorCursor(1, subPostId), floor.preview.map { it.id }) }
+                .onSuccess { page ->
+                    opened.update { floors ->
+                        val now = floors[postId] ?: return@update floors
+                        val more = now.copy(fetched = now.fetched + page.subPosts.items)
+                        floors.put(postId, more.copy(shown = more.subPosts().size))
+                    }
+                }
+        }
     }
 
     /** The last post on screen, which history and the store mark remember. */

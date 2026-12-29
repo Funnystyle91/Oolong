@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import oolong.client.R
 import oolong.client.arch.Actions
 import oolong.client.arch.LoadStatus
@@ -25,6 +26,7 @@ import oolong.client.arch.PagerState
 import oolong.client.arch.pager
 import oolong.client.arch.query.QueryClient
 import oolong.client.arch.query.pager
+import oolong.client.arch.tellFailedRefresh
 import oolong.client.data.block.BlockListRepository
 import oolong.client.data.thread.ThreadActions
 import oolong.client.data.thread.Threads
@@ -58,7 +60,14 @@ data class UserProfileState(
     val postsHidden: Boolean = false,
     /** What the viewer bars this user from, once asked for; null until then. */
     val black: BlackSettings? = null,
-)
+    /** Why asking for [black] failed; null while it is asked for. */
+    val blackError: Throwable? = null,
+) {
+    /** Whether what the page shows is being loaded again. */
+    val refreshing: Boolean
+        get() = profile != null && load == LoadStatus.Loading ||
+            listOf(threads, posts, forums).any { it.items.isNotEmpty() && it.refresh == LoadStatus.Loading }
+}
 
 /** A user's profile, and their threads, replies and forums, each loaded the first time its tab shows. */
 @HiltViewModel(assistedFactory = UserProfileViewModel.Factory::class)
@@ -82,6 +91,7 @@ class UserProfileViewModel @AssistedInject constructor(
         val following: Boolean = false,
         val postsHidden: Boolean = false,
         val black: BlackSettings? = null,
+        val blackError: Throwable? = null,
     )
 
     private val postPagers = MutableStateFlow<Map<UserTab, Pager<Int, UserPost>>>(emptyMap())
@@ -111,6 +121,7 @@ class UserProfileViewModel @AssistedInject constructor(
                 forums = forums,
                 postsHidden = profile.postsHidden,
                 black = profile.black,
+                blackError = profile.blackError,
             )
         }.stateIn(viewModelScope, SharingStarted.Eagerly, UserProfileState(uid))
 
@@ -147,7 +158,11 @@ class UserProfileViewModel @AssistedInject constructor(
         profile.update { it.copy(load = LoadStatus.Loading) }
         runCatching { repository.profile(uid) }
             .onSuccess { user -> profile.update { it.copy(profile = user, load = LoadStatus.Idle) } }
-            .onFailure { e -> profile.update { it.copy(load = LoadStatus.Error(e)) } }
+            .onFailure { e ->
+                // The profile there stays, so a word says it is not new
+                if (profile.value.profile != null) messages.showError(R.string.toast_refresh_failed, e)
+                profile.update { it.copy(load = LoadStatus.Error(e)) }
+            }
     }
 
     /** Puts the user on the block list, or on the allow list when [allow]. */
@@ -156,16 +171,22 @@ class UserProfileViewModel @AssistedInject constructor(
         val category = if (allow) Block.CATEGORY_WHITE_LIST else Block.CATEGORY_BLACK_LIST
         actions.launch("block") {
             runCatching { blockList.addUser(category, user.id, user.name, user.nameShow) }
-                .onSuccess { messages.show(R.string.toast_add_success) }
+                .onSuccess { rule ->
+                    viewModelScope.launch {
+                        val message = if (allow) R.string.toast_added_to_white_list else R.string.toast_added_to_black_list
+                        if (messages.ask(message, R.string.button_undo)) blockList.remove(rule)
+                    }
+                }
+                .onFailure { messages.showError(R.string.toast_add_to_list_failed, it) }
         }
     }
 
     /** Asks what the viewer bars this user from, for [UserProfileState.black]. */
     fun loadBlack() = actions.launch("black") {
-        profile.update { it.copy(black = null) }
+        profile.update { it.copy(black = null, blackError = null) }
         runCatching { repository.blackSettings(uid) }
             .onSuccess { settings -> profile.update { it.copy(black = settings) } }
-            .onFailure { messages.showError(R.string.toast_black_load_failed, it) }
+            .onFailure { e -> profile.update { it.copy(blackError = e) } }
     }
 
     fun setBlack(settings: BlackSettings) = actions.launch("black") {
@@ -216,6 +237,7 @@ class UserProfileViewModel @AssistedInject constructor(
             if (page == 1) profile.update { it.copy(postsHidden = result.hidden) }
             result.posts
         }
+        pager.state.tellFailedRefresh(viewModelScope, messages)
         postPagers.update { it + (tab to pager) }
         return pager
     }
@@ -224,7 +246,10 @@ class UserProfileViewModel @AssistedInject constructor(
         forumPager.value?.let { return it }
         return pager(initialKey = 1, itemKey = { forum: LikedForum -> forum.id }) { page ->
             repository.likedForums(uid, page)
-        }.also { forumPager.value = it }
+        }.also {
+            it.state.tellFailedRefresh(viewModelScope, messages)
+            forumPager.value = it
+        }
     }
 
     @AssistedFactory

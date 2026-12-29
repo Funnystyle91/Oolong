@@ -1,5 +1,8 @@
 package oolong.client.navigation
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -113,6 +116,7 @@ import oolong.client.ui.user.follows.UserFollowsPage
 import oolong.client.ui.user.member.ForumMemberSheet
 import oolong.client.ui.webview.WebViewPage
 import oolong.client.utils.GripStateHolder
+import oolong.core.designsystem.theme.Motion
 
 /** Whether the entry being composed is the top of the back stack, as opposed to one below a sheet or dialog. */
 val LocalIsTopEntry = compositionLocalOf { true }
@@ -297,13 +301,19 @@ fun AppNavDisplay(
                     }
                     Box(modifier = modifier.fillMaxSize()) {
                         // Over the wallpaper nothing would hide it, so there it goes while such a page shows
-                        if (showRail && (overlap.value || !coverShown)) {
-                            Box(
-                                modifier = Modifier
-                                    .align(if (railOnEnd) Alignment.CenterEnd else Alignment.CenterStart)
-                                    .onSizeChanged { railWidth = with(density) { it.width.toDp() } },
+                        if (showRail) {
+                            AnimatedVisibility(
+                                visible = overlap.value || !coverShown,
+                                enter = fadeIn(Motion.fadeIn()),
+                                exit = fadeOut(Motion.fadeOut()),
                             ) {
-                                MainRail(backStack, tabs, railJump, showLabels = windowSizeClass.heightSizeClass != WindowHeightSizeClass.Compact, onEnd = railOnEnd)
+                                Box(
+                                    modifier = Modifier
+                                        .align(if (railOnEnd) Alignment.CenterEnd else Alignment.CenterStart)
+                                        .onSizeChanged { railWidth = with(density) { it.width.toDp() } },
+                                ) {
+                                    MainRail(backStack, tabs, railJump, showLabels = windowSizeClass.heightSizeClass != WindowHeightSizeClass.Compact, onEnd = railOnEnd)
+                                }
                             }
                         }
                         // The display lays out no container of its own: sheets and dialogs are emitted beside

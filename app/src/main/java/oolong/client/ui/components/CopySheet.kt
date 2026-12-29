@@ -46,6 +46,7 @@ import oolong.client.model.TextSpan
 import oolong.client.navigation.LocalNavigator
 import oolong.client.navigation.SearchKey
 import oolong.client.ui.designsystem.Button
+import oolong.client.ui.designsystem.Refocus
 import oolong.client.ui.designsystem.SecondaryButton
 import oolong.client.ui.designsystem.WordPicker
 import oolong.client.ui.designsystem.WordPickerState
@@ -175,10 +176,9 @@ private fun CopySheet(content: List<PostContent>, onDismiss: () -> Unit) {
                     )
                     val all = picker.allPicked
                     SecondaryButton(onClick = { picker.pickAll(!all) }, color = colors.accent) {
-                        Text(
-                            text = stringResource(id = if (all) R.string.button_deselect_all else R.string.button_select_all),
-                            style = TextStyles.label,
-                        )
+                        Refocus(targetState = all, contentAlignment = Alignment.CenterEnd) {
+                            Text(text = stringResource(id = if (it) R.string.button_deselect_all else R.string.button_select_all), style = TextStyles.label)
+                        }
                     }
                 }
                 WordPicker(
@@ -211,7 +211,9 @@ private fun CopySheet(content: List<PostContent>, onDismiss: () -> Unit) {
                         },
                         modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                     ) {
-                        Text(text = stringResource(id = if (picked) R.string.menu_copy else R.string.btn_copy_all), style = TextStyles.label)
+                        Refocus(targetState = picked) {
+                            Text(text = stringResource(id = if (it) R.string.menu_copy else R.string.btn_copy_all), style = TextStyles.label)
+                        }
                     }
                 }
             }

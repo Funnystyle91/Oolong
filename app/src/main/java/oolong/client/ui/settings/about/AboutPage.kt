@@ -1,6 +1,9 @@
 package oolong.client.ui.settings.about
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -84,8 +87,8 @@ fun AboutPage(
         }
     }
     // A short version of the landing page's entrance: this page is opened again and again
-    val shown = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { shown.animateTo(1f, Motion.settle()) }
+    val shown = remember { Animatable(0f, Motion.ProgressThreshold) }
+    LaunchedEffect(Unit) { shown.animateTo(1f, Motion.settle(Motion.ProgressThreshold)) }
 
     GlassScaffold(
         backgroundColor = Color.Transparent,
@@ -148,7 +151,12 @@ fun AboutPage(
                     Links {
                         LinkRow(
                             text = stringResource(id = R.string.title_software_update),
-                            trailing = available?.let { release -> { NewVersion(release.versionName) } },
+                            trailing = {
+                                // Known only once the server answers
+                                AnimatedVisibility(visible = available != null, enter = fadeIn(Motion.fadeIn()), exit = fadeOut(Motion.fadeOut())) {
+                                    available?.let { NewVersion(it.versionName) }
+                                }
+                            },
                         ) { navigator.navigate(UpdateKey) }
                         LinkRow(text = stringResource(id = R.string.source_code)) {
                             launchUrl(context, navigator, "https://github.com/HuanCheng65/TiebaLite")
@@ -200,8 +208,10 @@ private fun LinkRow(text: String, trailing: (@Composable () -> Unit)? = null, on
 /** A newer version on the software update row: its name and a dot. */
 @Composable
 private fun NewVersion(name: String) {
-    Text(text = name, style = TextStyles.caption.copy(color = ExtendedTheme.colors.textSecondary))
-    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(NewDot))
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(text = name, style = TextStyles.caption.copy(color = ExtendedTheme.colors.textSecondary))
+        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(NewDot))
+    }
 }
 
 private val NewDot = Color(0xFFE5484D)

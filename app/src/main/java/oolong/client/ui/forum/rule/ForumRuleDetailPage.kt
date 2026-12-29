@@ -25,6 +25,8 @@ import oolong.client.arch.LoadState
 import oolong.client.model.ForumRuleAuthor
 import oolong.client.model.ForumRuleDetail
 import oolong.client.model.ForumRuleItem
+import oolong.client.model.PhotoViewData
+import oolong.client.model.PicItem
 import oolong.client.model.PostContent
 import oolong.client.model.TextSpan
 import oolong.client.navigation.ForumRuleDetailKey
@@ -100,33 +102,35 @@ private fun ForumRuleDetailContent(detail: ForumRuleDetail, contentPadding: Padd
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(text = detail.title, style = MaterialTheme.typography.h5)
-        UserHeader(
-            avatar = {
-                Avatar(
-                    data = StringUtil.getAvatarUrl(detail.author.portrait),
-                    size = Sizes.Small,
-                    contentDescription = null
-                )
-            },
-            name = {
-                Text(
-                    text = StringUtil.getUsernameAnnotatedString(
-                        LocalContext.current,
-                        detail.author.name,
-                        detail.author.nameShow,
-                        LocalContentColor.current
+        detail.author?.let { author ->
+            UserHeader(
+                avatar = {
+                    Avatar(
+                        data = StringUtil.getAvatarUrl(author.portrait),
+                        size = Sizes.Small,
+                        contentDescription = null
                     )
-                )
-            },
-            desc = (@Composable {
-                Text(text = detail.publishTime)
-            }).takeIf { detail.publishTime.isNotEmpty() }
-        )
+                },
+                name = {
+                    Text(
+                        text = StringUtil.getUsernameAnnotatedString(
+                            LocalContext.current,
+                            author.name,
+                            author.nameShow,
+                            LocalContentColor.current
+                        )
+                    )
+                },
+                desc = (@Composable {
+                    Text(text = detail.publishTime)
+                }).takeIf { detail.publishTime.isNotEmpty() }
+            )
+        }
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             ProvideTextStyle(value = MaterialTheme.typography.body1) {
-                Text(text = detail.preface)
+                if (detail.preface.isNotBlank()) Text(text = detail.preface)
                 detail.rules.fastForEach { rule ->
                     if (rule.title.isNotEmpty()) {
                         Text(
@@ -134,7 +138,7 @@ private fun ForumRuleDetailContent(detail: ForumRuleDetail, contentPadding: Padd
                             style = MaterialTheme.typography.subtitle1
                         )
                     }
-                    PostBody(content = rule.content, blockSpacing = 4.dp)
+                    PostBody(content = rule.content, blockSpacing = 4.dp, photoViewData = ::rulePicture)
                 }
             }
         }
@@ -181,3 +185,17 @@ private fun PreviewForumRuleDetailScreenError() {
         )
     }
 }
+
+/** A picture in the rules, opened by itself. */
+private fun rulePicture(image: PostContent.Image) = PhotoViewData(
+    picItems = listOf(
+        PicItem(
+            picId = image.id,
+            picIndex = 1,
+            url = image.originUrl,
+            originUrl = image.originUrl,
+            showOriginBtn = image.showOriginButton,
+            originSize = image.originSize,
+        )
+    ),
+)

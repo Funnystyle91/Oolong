@@ -1,8 +1,10 @@
 package oolong.client.data.privatemessage
 
+import android.content.Context
 import android.net.Uri
 import androidx.core.net.toFile
 import androidx.core.net.toUri
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -12,6 +14,7 @@ import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -19,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -30,12 +34,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import oolong.client.arch.ApplicationScope
+import oolong.client.data.error.isNetworkError
+import oolong.client.data.error.userMessage
 import oolong.client.database.PrivateChatEntity
 import oolong.client.database.PrivateDraftEntity
 import oolong.client.database.PrivateMessageCursorEntity
@@ -48,6 +55,7 @@ import oolong.client.model.PrivateChat
 import oolong.client.model.PrivateMessage
 import oolong.client.model.UnreadCounts
 import oolong.client.model.User
+import oolong.core.network.TiebaServerException
 import oolong.core.network.im.ImGroup
 import oolong.core.network.im.ImMessage
 import oolong.core.network.im.ImMessageRefusedException
@@ -87,6 +95,7 @@ class PrivateMessageRepository @Inject constructor(
     private val server: PrivateMessageServer,
     private val dao: PrivateMessageDao,
     private val pictures: PrivateMessagePictures,
+    @ApplicationContext private val context: Context,
     @ApplicationScope scope: CoroutineScope,
     account: AccountUid,
 ) {
@@ -216,6 +225,25 @@ class PrivateMessageRepository @Inject constructor(
         deliver(sending)
     }
 
+    /**
+     * Takes a message that failed out of the conversation. It can be [putBack] until [forget] lets
+     * go of its picture; null when it isn't waiting any more.
+     */
+    suspend fun deleteFailed(message: PrivateMessage): PrivateOutboxEntity? {
+        val uid = owner.value ?: return null
+        val item = dao.outboxItem(uid, -message.id)?.takeIf { it.failed } ?: return null
+        dao.deleteOutbox(uid, item.recordId)
+        return item
+    }
+
+    /** Puts a message [deleteFailed] took out back where it was. */
+    suspend fun putBack(item: PrivateOutboxEntity) = dao.insertOutbox(item)
+
+    /** Deletes the picture a message [deleteFailed] took out was to send. */
+    suspend fun forget(item: PrivateOutboxEntity) {
+        item.picture?.let { pictures.deleteWaiting(item.owner, listOf(it)) }
+    }
+
     private suspend fun deliver(waiting: PrivateOutboxEntity) {
         var item = waiting
         try {
@@ -227,7 +255,7 @@ class PrivateMessageRepository @Inject constructor(
             val picture = item.uploaded?.let { ImPicture.parse(it) }
             // Saved before it shows as sent, to show on without a gap; saved then if this fails
             if (picture != null) pictures.get(item.owner, picture.large)
-            if (owner.value != item.owner) throw IOException("The account changed")
+            if (owner.value != item.owner) error("The account changed")
             val type = if (item.picture != null) ImMessage.Picture else ImMessage.Text
             val sent = server.send(item.peerId, type, item.uploaded ?: item.text, item.recordId)
             // Shown on under the same key, so the list sees one message settle rather than one go and another come
@@ -256,9 +284,12 @@ class PrivateMessageRepository @Inject constructor(
         } catch (e: ImMessageRefusedException) {
             dao.updateOutbox(item.copy(failed = true, reason = e.message.takeIf { it.isNotBlank() }))
         } catch (e: Exception) {
-            dao.updateOutbox(item.copy(failed = true))
+            dao.updateOutbox(item.copy(failed = true, reason = e.reason()))
         }
     }
+
+    /** What the user is told of the error, or null where there is no more to say than that it failed. */
+    private fun Exception.reason(): String? = if (isNetworkError() || this is TiebaServerException) userMessage(context) else null
 
     /**
      * Brings the account in use's messages up to date once, as when the app is in the background:
@@ -372,6 +403,14 @@ class PrivateMessageRepository @Inject constructor(
         }
     }
 
+    /** Asks to connect now rather than when the wait after a failure is over. */
+    private val reconnects = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** Connects again at once after a failure, as the user asks for it. */
+    fun reconnect() {
+        reconnects.tryEmit(Unit)
+    }
+
     private fun follow(uid: Long): Flow<PrivateMessageSync> = flow {
         following = true
         var failures = 0
@@ -414,7 +453,7 @@ class PrivateMessageRepository @Inject constructor(
                 failures++
                 emit(PrivateMessageSync.Failed(e))
                 server.close()
-                delay(RetryDelaysMillis[(failures - 1).coerceAtMost(RetryDelaysMillis.lastIndex)])
+                withTimeoutOrNull(RetryDelaysMillis[(failures - 1).coerceAtMost(RetryDelaysMillis.lastIndex)]) { reconnects.first() }
             }
         }
     }.onCompletion {

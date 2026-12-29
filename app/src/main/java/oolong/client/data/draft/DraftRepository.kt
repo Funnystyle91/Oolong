@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.Immutable
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -170,7 +171,13 @@ class DraftRepository @Inject constructor(
     /** A key for a new thread's draft. */
     fun newThreadKey(): String = "$owner/thread/${UUID.randomUUID()}"
 
-    suspend fun get(key: String): Draft? = withContext(io) { dao.get(key)?.toDraft() }
+    /** The draft saved under [key], with every save and deletion asked for before in it. */
+    suspend fun get(key: String): Draft? {
+        val written = CompletableDeferred<Unit>()
+        writes.send { written.complete(Unit) }
+        written.await()
+        return withContext(io) { dao.get(key)?.toDraft() }
+    }
 
     /** Saves the reply [content] to [target] under [key], or drops the draft when it holds nothing. */
     suspend fun saveReply(key: String, target: ReplyTarget, place: ReplyPlace, content: DraftContent.Reply) = withContext(io) {

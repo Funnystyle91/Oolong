@@ -30,7 +30,6 @@ import oolong.client.data.account.AccountRepository
 import oolong.client.data.forum.FollowedForums
 import oolong.client.model.SignDataBean
 import oolong.client.ui.designsystem.theme.currentColors
-import oolong.client.util.addFlag
 import oolong.client.util.pendingIntentFlagImmutable
 import oolong.core.network.forum.LikeRemoteDataSource
 import oolong.core.network.sign.SignRemoteDataSource
@@ -121,9 +120,12 @@ class OKSignService : IntentService(TAG), CoroutineScope, ProgressListener {
         } else {
             updateNotification(
                 getString(R.string.title_oksign_fail),
-                getString(R.string.text_login_first)
+                getString(R.string.text_login_first),
+                launchIntent(),
             )
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_DETACH)
+            // Nothing was signed, so the home page's button has no tick to show
+            SignProgress.abandon()
         }
     }
 
@@ -179,19 +181,8 @@ class OKSignService : IntentService(TAG), CoroutineScope, ProgressListener {
         )
     }
 
-    private fun updateNotification(title: String, text: String?) {
-        if (ActivityCompat.checkSelfPermission(
-                this,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
-        val notification = buildNotification(title, text)
-            .build()
-        notification.flags = notification.flags.addFlag(NotificationCompat.FLAG_ONGOING_EVENT)
-        notificationManager.notify(NOTIFICATION_ID, notification)
-    }
+    /** Opens the app, from what a notification says came of the signing. */
+    private fun launchIntent(): Intent? = packageManager.getLaunchIntentForPackage(packageName)?.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
     private fun progressNotification(title: String, text: String?, done: Int, total: Int): Notification =
         signProgress(buildNotification(title, text), done, total)
@@ -304,9 +295,7 @@ class OKSignService : IntentService(TAG), CoroutineScope, ProgressListener {
         SignProgress.finish()
         // The followed forums shown now pick up their new signed state
         followed.changed()
-        val launch = packageManager.getLaunchIntentForPackage(packageName)?.apply {
-            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        }
+        val launch = launchIntent()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_DETACH)
         if (total > 0) {
             showDone(resources.getQuantityString(R.plurals.text_oksign_done, signedCount, signedCount), total, launch)
@@ -321,7 +310,7 @@ class OKSignService : IntentService(TAG), CoroutineScope, ProgressListener {
             if (it == null) {
                 AutoSign.record(this, 0, total, success = false)
                 ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_DETACH)
-                updateNotification(getString(R.string.title_oksign_fail), errorMsg)
+                updateNotification(getString(R.string.title_oksign_fail), errorMsg, launchIntent())
             } else {
                 SignProgress.tried(current + 1)
                 updateProgress(

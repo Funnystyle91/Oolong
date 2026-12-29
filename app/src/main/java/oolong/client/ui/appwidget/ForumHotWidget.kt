@@ -56,7 +56,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import oolong.client.R
-import oolong.client.data.error.getErrorMessage
+import oolong.client.data.error.userMessage
 import oolong.client.util.StringUtil.getShortNumString
 
 /**
@@ -331,7 +331,7 @@ class SignForumAction : ActionCallback {
         result
             .onSuccess { entry.followedForums().changed() }
             .onFailure { e ->
-                val message = if (e is IllegalStateException) e.message.orEmpty() else e.getErrorMessage(context)
+                val message = if (e is IllegalStateException) e.message.orEmpty() else e.userMessage(context)
                 withContext(Dispatchers.Main) { Toast.makeText(context, message, Toast.LENGTH_SHORT).show() }
             }
     }

@@ -61,21 +61,20 @@ fun PrefsScreen(
                 .padding(contentPadding),
         ) {
             val items = prefsScope.prefsItems
-            // How open each keyed setting is: 1 shown, 0 closed. One still closing keeps its
+            // How open each keyed item is: 1 shown, 0 closed. One still closing keeps its
             // place in its block, so the block's corners don't move till it has gone
             val openness = remember { mutableMapOf<Any, Openness>() }
-            items.forEach { item -> if (item.isSetting && item.key != null) openness.getOrPut(item.key) { Openness(item.shown) } }
-            val present = items.map { item -> !item.isSetting || (item.key?.let { openness[it]?.present } ?: true) }
+            items.forEach { item -> if (item.key != null) openness.getOrPut(item.key) { Openness(item.shown) } }
+            val present = items.map { item -> item.key?.let { openness[it]?.present } ?: true }
             items.forEachIndexed { index, item ->
                 key(item.key ?: index) {
-                    if (!item.isSetting) {
-                        prefsScope.getPrefsItem(index)()
-                    } else {
-                        val open = item.key?.let { openness[it] }
-                        if (open != null) LaunchedEffect(item.shown) { open.follow(item.shown) }
-                        if (present[index]) {
-                            SettingInGroup(items, present, index, dividerThickness, dividerIndent, open) { prefsScope.getPrefsItem(index)() }
-                        }
+                    val open = item.key?.let { openness[it] }
+                    if (open != null) LaunchedEffect(item.shown) { open.follow(item.shown) }
+                    when {
+                        !present[index] -> Unit
+                        item.isSetting -> SettingInGroup(items, present, index, dividerThickness, dividerIndent, open) { prefsScope.getPrefsItem(index)() }
+                        open != null -> Box(modifier = Modifier.opening(open)) { prefsScope.getPrefsItem(index)() }
+                        else -> prefsScope.getPrefsItem(index)()
                     }
                 }
             }
@@ -99,7 +98,7 @@ private fun SettingInGroup(
 ) {
     // Its neighbours in the block are the settings that show, or are still closing; a closed
     // one between two others doesn't part them
-    val closed = { i: Int -> items[i].isSetting && !present[i] }
+    val closed = { i: Int -> !present[i] }
     val before = (index - 1 downTo 0).firstOrNull { !closed(it) }
     val after = (index + 1..items.lastIndex).firstOrNull { !closed(it) }
     val first = before == null || !items[before].isSetting

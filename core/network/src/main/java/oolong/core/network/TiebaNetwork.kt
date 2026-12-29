@@ -28,7 +28,7 @@ class TiebaNetwork(
     rootClient: OkHttpClient = OkHttpClient(),
 ) {
     private val baseClient = rootClient.newBuilder()
-        .connectTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .connectTimeout(CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .readTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .writeTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
         .build()
@@ -70,5 +70,8 @@ class TiebaNetwork(
 
     private companion object {
         const val TIMEOUT_SECONDS = 60L
+
+        /** A host that takes longer than this to answer at all is out of reach, which is told rather than waited for. */
+        const val CONNECT_TIMEOUT_SECONDS = 15L
     }
 }

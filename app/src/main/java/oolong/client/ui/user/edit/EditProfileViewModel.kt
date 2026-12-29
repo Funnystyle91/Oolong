@@ -15,6 +15,8 @@ import oolong.client.R
 import oolong.client.arch.Actions
 import oolong.client.arch.LoadStatus
 import oolong.client.arch.MessageController
+import oolong.client.data.account.OwnProfileCache
+import oolong.client.data.error.TiebaNotLoggedInException
 import oolong.client.data.user.UserRepository
 import oolong.client.model.UserProfile
 import oolong.core.network.identity.SessionProvider
@@ -35,6 +37,9 @@ data class EditProfileState(
 ) {
     val changed: Boolean
         get() = profile != null && (nickName != profile.displayName || sex != profile.sex || intro != profile.intro)
+
+    /** Whether there are edits the server would take, which needs a nickname. */
+    val canSave: Boolean get() = changed && nickName.isNotBlank()
 }
 
 sealed interface EditProfileEffect {
@@ -48,6 +53,7 @@ class EditProfileViewModel @Inject constructor(
     private val repository: UserRepository,
     private val messages: MessageController,
     private val sessionProvider: SessionProvider,
+    private val ownProfile: OwnProfileCache,
 ) : ViewModel() {
     private val _state = MutableStateFlow(EditProfileState())
     val state: StateFlow<EditProfileState> = _state.asStateFlow()
@@ -63,7 +69,7 @@ class EditProfileViewModel @Inject constructor(
     fun load() = actions.launch("load") {
         val uid = sessionProvider.currentSession()?.uid?.toLongOrNull()
         if (uid == null) {
-            _state.update { it.copy(load = LoadStatus.Error(IllegalStateException("not logged in"))) }
+            _state.update { it.copy(load = LoadStatus.Error(TiebaNotLoggedInException())) }
             return@launch
         }
         _state.update { it.copy(load = LoadStatus.Loading) }
@@ -88,7 +94,7 @@ class EditProfileViewModel @Inject constructor(
 
     fun setIntro(intro: String) = _state.update { it.copy(intro = intro) }
 
-    /** Saves the edits, which closes the page; with no edits it just closes. An empty nickname is not sent. */
+    /** Saves the edits, which closes the page; with no edits it just closes. A blank nickname is not sent. */
     fun save() {
         val state = _state.value
         val profile = state.profile ?: return
@@ -96,12 +102,14 @@ class EditProfileViewModel @Inject constructor(
             effects.trySend(EditProfileEffect.Done)
             return
         }
-        if (state.nickName.isEmpty() || state.saving) return
+        if (!state.canSave || state.saving) return
         actions.launch("save") {
             _state.update { it.copy(saving = true) }
             runCatching { repository.modifyProfile(profile, state.nickName, state.sex, state.intro) }
                 .onSuccess {
-                    messages.show(R.string.toast_success)
+                    // The pages showing the user's own profile show it as edited at once
+                    ownProfile.store(profile.copy(nameShow = state.nickName, sex = state.sex, intro = state.intro))
+                    messages.show(R.string.toast_profile_saved)
                     effects.send(EditProfileEffect.Done)
                 }
                 .onFailure { messages.showError(R.string.toast_save_profile_failed, it) }
@@ -129,6 +137,7 @@ class EditProfileViewModel @Inject constructor(
         val profile = _state.value.profile ?: return
         runCatching { repository.profile(profile.id) }.onSuccess { reloaded ->
             _state.update { it.copy(profile = it.profile?.copy(portrait = reloaded.portrait)) }
+            ownProfile.store(reloaded)
         }
     }
 }

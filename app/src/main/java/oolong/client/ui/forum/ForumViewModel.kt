@@ -13,10 +13,12 @@ import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableMap
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -31,6 +33,7 @@ import oolong.client.arch.Pager
 import oolong.client.arch.PagerState
 import oolong.client.arch.query.QueryClient
 import oolong.client.arch.query.pager
+import oolong.client.arch.tellFailedRefresh
 import oolong.client.data.block.BlockMemo
 import oolong.client.data.block.BlockPlace
 import oolong.client.data.block.BlockRuleSource
@@ -166,16 +169,48 @@ class ForumViewModel @AssistedInject constructor(
 
     fun setSort(sortType: Int) {
         if (sortType == selection.value.sortType) return
-        selection.update { it.copy(sortType = sortType, switched = ForumTab.Latest) }
+        val before = selection.value.sortType
+        switch(ForumTab.Latest, to = { copy(sortType = sortType) }, back = { copy(sortType = before) }) { keepSort() }
+        keepSort()
+    }
+
+    private fun keepSort() {
+        val sortType = selection.value.sortType
         viewModelScope.launch { runCatching { sortStore.setSortType(forumName, sortType) } }
-        // The list stays, dimmed, till the other order comes and takes its place
-        pagers.value[ForumTab.Latest]?.refresh()
     }
 
     fun setGoodClass(classId: Int) {
         if (classId == selection.value.goodClassId) return
-        selection.update { it.copy(goodClassId = classId, switched = ForumTab.Good) }
-        pagers.value[ForumTab.Good]?.refresh()
+        val before = selection.value.goodClassId
+        switch(ForumTab.Good, to = { copy(goodClassId = classId) }, back = { copy(goodClassId = before) })
+    }
+
+    /** A switch of a tab to another order or class on its way, and how to go back on it. */
+    private class Switch(val job: Job, val back: Selection.() -> Selection)
+
+    private val switches = mutableMapOf<ForumTab, Switch>()
+
+    /**
+     * Loads [tab] as chosen by [to]. Its list stays, dimmed, till the other one comes and takes its
+     * place; if that fails the list is still the one before, and the choice goes [back] to it.
+     */
+    private fun switch(tab: ForumTab, to: Selection.() -> Selection, back: Selection.() -> Selection, onBack: () -> Unit = {}) {
+        // Switched again before the other list came, the one shown is still that from before both
+        val undo = switches[tab]?.takeIf { it.job.isActive }?.back ?: back
+        switches[tab]?.job?.cancel()
+        selection.update { it.to().copy(switched = tab) }
+        val pager = pagers.value[tab] ?: return
+        pager.refresh()
+        switches[tab] = Switch(
+            job = viewModelScope.launch {
+                val loaded = pager.state.first { it.refresh != LoadStatus.Loading }
+                if (loaded.refresh is LoadStatus.Error && loaded.items.isNotEmpty()) {
+                    selection.update { it.undo().copy(switched = null) }
+                    onBack()
+                }
+            },
+            back = undo,
+        )
     }
 
     /** Reloads the shown tab, and with it the forum when that tab lists it. */
@@ -270,6 +305,7 @@ class ForumViewModel @AssistedInject constructor(
             }
             page.threads
         }
+        pager.state.tellFailedRefresh(viewModelScope, messages)
         pagers.update { it + (tab to pager) }
         return pager
     }

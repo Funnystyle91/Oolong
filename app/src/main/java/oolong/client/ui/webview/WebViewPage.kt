@@ -1,5 +1,6 @@
 package oolong.client.ui.webview
 
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -60,6 +61,7 @@ import oolong.client.util.PermissionUtils
 import oolong.client.util.PermissionUtils.PermissionData
 import oolong.client.util.TiebaUtil
 import oolong.client.util.findActivity
+import oolong.client.util.toastShort
 import java.lang.ref.WeakReference
 
 @Composable
@@ -73,6 +75,7 @@ fun WebViewPage(
     val webViewNavigator = rememberWebViewNavigator()
     val copyLink = stringResource(id = R.string.title_copy_link)
     val openInBrowser = stringResource(id = R.string.title_open_in_browser)
+    val share = stringResource(id = R.string.title_share)
     val refresh = stringResource(id = R.string.title_refresh)
     WebPageScaffold(
         initialUrl = initialUrl,
@@ -88,12 +91,24 @@ fun WebViewPage(
             listOf(
                 ContextMenuItem(Symbols.Link, copyLink) { TiebaUtil.copyText(context, url) },
                 ContextMenuItem(Symbols.OpenInBrowser, openInBrowser) {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+                    context.tryStartActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
                 },
+                ContextMenuItem(Symbols.Share, share) { TiebaUtil.shareText(context, url) },
                 ContextMenuItem(Symbols.Refresh, refresh) { webViewNavigator.reload() },
             )
         },
     )
+}
+
+/** Opens [intent], or says there is nothing to open it with. */
+private fun Context.tryStartActivity(intent: Intent) {
+    try {
+        startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        toastShort(R.string.toast_nothing_to_open)
+    } catch (_: SecurityException) {
+        toastShort(R.string.toast_nothing_to_open)
+    }
 }
 
 open class MyWebViewClient(
@@ -141,7 +156,7 @@ open class MyWebViewClient(
                                 .build()
                                 .launchUrl(context, newUri)
                         }.onFailure {
-                            context.startActivity(
+                            context.tryStartActivity(
                                 Intent(
                                     Intent.ACTION_VIEW,
                                     newUri
@@ -149,7 +164,7 @@ open class MyWebViewClient(
                             )
                         }
                     } else {
-                        context.startActivity(
+                        context.tryStartActivity(
                             Intent(
                                 Intent.ACTION_VIEW,
                                 newUri
@@ -191,7 +206,7 @@ open class MyWebViewClient(
                 key = permissionKey("${host}_$scheme", PERMISSION_START_APP),
                 title = context.getString(R.string.title_start_app_permission, host, appName),
                 icon = Symbols.OpenInNew,
-            ) { granted, _ -> if (granted) context.startActivity(intent) }
+            ) { granted, _ -> if (granted) context.tryStartActivity(intent) }
         )
     }
 

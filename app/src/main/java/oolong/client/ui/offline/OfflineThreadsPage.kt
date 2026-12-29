@@ -28,10 +28,12 @@ import oolong.client.navigation.Navigator
 import oolong.client.navigation.ThreadKey
 import oolong.client.ui.components.relativeTime
 import oolong.client.ui.designsystem.BackNavigationIcon
+import oolong.client.ui.designsystem.ContentSwap
 import oolong.client.ui.designsystem.GlassScaffold
 import oolong.client.ui.designsystem.GlassTopBar
 import oolong.client.ui.designsystem.GlassTopBarTitle
 import oolong.client.ui.designsystem.MyLazyColumn
+import oolong.client.ui.designsystem.Refocus
 import oolong.client.ui.designsystem.longPressMenu
 import oolong.client.ui.designsystem.motionItem
 import oolong.client.ui.designsystem.theme.ExtendedTheme
@@ -54,19 +56,22 @@ fun OfflineThreadsPage(navigator: Navigator = LocalNavigator.current) {
         },
     ) { padding ->
         val list = threads ?: return@GlassScaffold
-        if (list.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text(text = stringResource(id = R.string.offline_empty), style = TextStyles.label, color = ExtendedTheme.colors.textSecondary)
+        // Deleting the last one leaves the page to the empty state
+        ContentSwap(targetState = list, modifier = Modifier.fillMaxSize(), contentKey = { it.isEmpty() }) { list ->
+            if (list.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                    Text(text = stringResource(id = R.string.offline_empty), style = TextStyles.label, color = ExtendedTheme.colors.textSecondary)
+                }
+                return@ContentSwap
             }
-            return@GlassScaffold
-        }
-        MyLazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = padding) {
-            items(list, key = { it.threadId }) { thread ->
-                OfflineThreadRow(
-                    thread = thread,
-                    onOpen = { navigator.navigate(ThreadKey(threadId = thread.threadId, forumId = thread.forumId, offline = true)) },
-                    modifier = Modifier.motionItem(this),
-                )
+            MyLazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = padding) {
+                items(list, key = { it.threadId }) { thread ->
+                    OfflineThreadRow(
+                        thread = thread,
+                        onOpen = { navigator.navigate(ThreadKey(threadId = thread.threadId, forumId = thread.forumId, offline = true)) },
+                        modifier = Modifier.motionItem(this),
+                    )
+                }
             }
         }
     }
@@ -86,7 +91,12 @@ private fun OfflineThreadRow(thread: OfflineThreadEntity, onOpen: () -> Unit, mo
                     val info = OfflineThreadInfo(thread.threadId, thread.title, thread.forumId, thread.forumName, thread.authorName)
                     offlineMenuItems(context, info, thread, authorFirst = thread.onlyAuthor)
                 },
-                onClick = onOpen.takeIf { readable },
+                onClick = when {
+                    readable -> onOpen
+                    // Tapping what didn't get anywhere tries it again
+                    thread.state == OfflineThreadEntity.Failed -> ({ context.offlineThreads().launch { update(thread.threadId) } })
+                    else -> null
+                },
             )
             .padding(horizontal = Spacing.md, vertical = Spacing.sm),
         verticalArrangement = Arrangement.spacedBy(Spacing.xxs),
@@ -98,13 +108,16 @@ private fun OfflineThreadRow(thread: OfflineThreadEntity, onOpen: () -> Unit, mo
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(
-            text = details(context, thread),
-            style = TextStyles.caption,
-            color = if (thread.state == OfflineThreadEntity.Saved && thread.missingPictures == 0) colors.textSecondary else colors.accent,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        // How far saving got counts up in place; only what it came to refocuses
+        Refocus(targetState = thread, contentAlignment = Alignment.CenterStart, contentKey = { it.state }) { shown ->
+            Text(
+                text = details(context, shown),
+                style = TextStyles.caption,
+                color = if (shown.state == OfflineThreadEntity.Saved && shown.missingPictures == 0) colors.textSecondary else colors.accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

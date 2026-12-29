@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -64,6 +65,7 @@ import oolong.client.ui.history.HistoryList
 import oolong.core.designsystem.theme.Corners
 import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.TextStyles
+import kotlin.math.roundToInt
 
 /**
  * One tab of the history, under the days its visits were on, with a field above that narrows it;
@@ -105,14 +107,18 @@ fun <T : HistoryEntry> HistoryListContent(
             state = lazyListState,
             contentPadding = contentPadding,
         ) {
-            if (selected == null) {
+            // Without a single visit there is nothing to search
+            val none = list.loaded && list.isEmpty && query.isBlank()
+            if (selected == null && !none) {
                 item(key = "search", contentType = "search") { Box(modifier = Modifier.motionItem(this)) { HistorySearchField(query, searchHint, onQueryChange) } }
+            }
+            if (selected == null) {
                 if (historyOff) item(key = "off", contentType = "off") { Box(modifier = Modifier.motionItem(this)) { HistoryOffRow(onTurnOn = onTurnOnHistory) } }
             }
-            if (list.isEmpty && query.isNotBlank()) {
+            if (list.isEmpty && (query.isNotBlank() || (none && !historyOff))) {
                 item(key = "nothing", contentType = "nothing") {
                     Text(
-                        text = stringResource(id = R.string.history_search_nothing),
+                        text = stringResource(id = if (none) R.string.history_empty else R.string.history_search_nothing),
                         style = TextStyles.caption,
                         color = ExtendedTheme.colors.textSecondary,
                         textAlign = TextAlign.Center,
@@ -156,7 +162,7 @@ private fun <T : HistoryEntry> LazyListScope.entries(
                             items = {
                                 listOf(
                                     ContextMenuItem(Symbols.Checklist, select, onClick = { onStartSelecting(entry) }),
-                                    ContextMenuItem(Symbols.Delete, delete, onClick = { onDelete(entry) }),
+                                    ContextMenuItem(Symbols.Delete, delete, destructive = true, onClick = { onDelete(entry) }),
                                 )
                             },
                             onClick = { onOpen(entry) },
@@ -166,10 +172,14 @@ private fun <T : HistoryEntry> LazyListScope.entries(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.graphicsLayer { translationX = if (circles) -(1f - choosing()) * CircleRoom.toPx() else 0f },
             ) {
                 if (circles) {
-                    val tint by animateColorAsState(if (chosen) ExtendedTheme.colors.text else ExtendedTheme.colors.textDisabled, Motion.snap(), label = "historyCheck")
+                    val tint by animateColorAsState(
+                        if (chosen) ExtendedTheme.colors.text else ExtendedTheme.colors.textDisabled,
+                        // As the icon turns
+                        if (chosen) Motion.pop() else Motion.dismiss(),
+                        label = "historyCheck",
+                    )
                     ToggleIcon(
                         checked = chosen,
                         on = Symbols.CheckCircleFill,
@@ -177,6 +187,13 @@ private fun <T : HistoryEntry> LazyListScope.entries(
                         contentDescription = null,
                         tint = tint,
                         modifier = Modifier
+                            // Comes in from the edge, the entry making room as it does; what ends
+                            // the entry stays where it is
+                            .layout { measurable, constraints ->
+                                val placeable = measurable.measure(constraints)
+                                val width = (CircleRoom.toPx() * choosing().coerceIn(0f, 1f)).roundToInt()
+                                layout(width, placeable.height) { placeable.place(width - placeable.width, 0) }
+                            }
                             .padding(start = 16.dp)
                             .size(24.dp)
                             .graphicsLayer { alpha = choosing().coerceIn(0f, 1f) },

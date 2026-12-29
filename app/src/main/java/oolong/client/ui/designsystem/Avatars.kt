@@ -4,6 +4,7 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -17,8 +18,10 @@ import androidx.compose.material.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,15 +41,19 @@ import coil3.BitmapImage
 import coil3.SingletonImageLoader
 import coil3.asImage
 import coil3.compose.AsyncImage
+import coil3.decode.DataSource
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.google.accompanist.drawablepainter.rememberDrawablePainter
+import kotlinx.coroutines.launch
 import oolong.client.R
 import oolong.client.data.history.Incognito
 import oolong.client.media.ImageUtil
 import oolong.client.media.avatarName
 import oolong.client.media.pictureName
+import oolong.client.ui.components.RetryOnReconnect
 import oolong.client.ui.components.ShownPictures
+import oolong.client.ui.components.isPictureOffline
 import oolong.client.ui.components.rememberImagePlaceholder
 import oolong.client.ui.designsystem.placeholder.PlaceholderHighlight
 import oolong.client.ui.designsystem.placeholder.fade
@@ -159,7 +166,14 @@ fun Avatar(
     val name = remember(data) { data?.let { avatarName(it) ?: pictureName(it) } }
     // A smooth shape takes the picture as a paint, as ContentImage does; a circle stays a clip
     val shaped = shape is SmoothCornerShape
-    val model = remember(data, decodedAt, density, placeholderColor, shaped) {
+    // One that couldn't be loaded for want of a connection comes by itself once there is one
+    var failed by remember(data) { mutableStateOf(false) }
+    var reconnected by remember(data) { mutableIntStateOf(0) }
+    RetryOnReconnect(enabled = failed) {
+        failed = false
+        reconnected++
+    }
+    val model = remember(data, decodedAt, density, placeholderColor, shaped, reconnected) {
         ImageRequest.Builder(context)
             .data(data)
             // The same avatar, a user's or a forum's, drawn before at another size or address, shows until
@@ -167,6 +181,7 @@ fun Avatar(
             .placeholderMemoryCacheKey(name?.let { ShownPictures[it] })
             .placeholder(ColorDrawable(placeholderColor.toArgb()).asImage())
             .apply {
+                if (reconnected > 0) memoryCacheKeyExtra("attempt", reconnected.toString())
                 // Shaped avatars paint directly via PictureBrush, so skip Coil's redundant crossfade tick
                 if (shaped) crossfade(false)
                 if (decodedAt != null) {
@@ -184,6 +199,9 @@ fun Avatar(
         }
     } else null
     val animatedState = if (shaped) remember(data) { mutableStateOf(false) } else null
+    // One not at hand fades in over the ground, as other pictures do
+    val appear = if (shaped) remember(data) { Animatable(1f) } else null
+    val appearScope = if (shaped) rememberCoroutineScope() else null
     AsyncImage(
         model = model,
         error = placeholder,
@@ -191,19 +209,24 @@ fun Avatar(
             name?.let { ShownPictures[it] = state.result.memoryCacheKey }
             if (shownState != null && animatedState != null) {
                 val image = state.result.image
+                if (shownState.value == null && state.result.dataSource != DataSource.MEMORY_CACHE) {
+                    appearScope?.launch {
+                        appear?.snapTo(0f)
+                        appear?.animateTo(1f, Motion.fadeIn())
+                    }
+                }
                 shownState.value = (image as? BitmapImage)?.bitmap
                 animatedState.value = image !is BitmapImage
             }
         },
-        onError = if (shownState != null) {
-            { shownState.value = null }
-        } else {
-            null
+        onError = {
+            failed = it.result.throwable.isPictureOffline()
+            shownState?.value = null
         },
         contentDescription = contentDescription,
         contentScale = ContentScale.Crop,
         modifier = if (shownState != null && animatedState != null) {
-            modifier.shapedPicture(shape, ContentScale.Crop, null) { ShapedPicture(shownState.value, animatedState.value, placeholderColor) }
+            modifier.shapedPicture(shape, ContentScale.Crop, null, appear = { appear?.value ?: 1f }) { ShapedPicture(shownState.value, animatedState.value, placeholderColor) }
         } else {
             modifier.clip(shape)
         },

@@ -18,8 +18,10 @@ import android.view.TextureView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -99,6 +101,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -130,6 +133,8 @@ import kotlinx.coroutines.launch
 import oolong.client.R
 import oolong.client.data.settings.SettingKeys
 import oolong.client.data.settings.Settings
+import oolong.client.navigation.LocalNavigator
+import oolong.client.navigation.LoginKey
 import oolong.client.ui.components.LocalAccount
 import oolong.client.ui.designsystem.ContextMenuItem
 import oolong.client.ui.designsystem.IconButton
@@ -139,9 +144,11 @@ import oolong.client.ui.designsystem.MediaGlassIconButton
 import oolong.client.ui.designsystem.MediaGlassPill
 import oolong.client.ui.designsystem.ProvideMediaGlass
 import oolong.client.ui.designsystem.Refocus
+import oolong.client.ui.designsystem.ThresholdHaptics
 import oolong.client.ui.designsystem.WavyLoader
 import oolong.client.ui.designsystem.controlLens
 import oolong.client.ui.designsystem.isGlassAvailable
+import oolong.client.ui.designsystem.rememberHaptics
 import oolong.client.ui.designsystem.theme.Symbols
 import oolong.client.ui.designsystem.window.FullColorWindow
 import oolong.client.ui.photoview.LightSystemBars
@@ -154,6 +161,7 @@ import oolong.core.designsystem.theme.LocalReduceMotion
 import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.PressFeedback
 import oolong.core.designsystem.theme.SmoothCornerShape
+import oolong.core.designsystem.theme.pressScale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -311,7 +319,8 @@ internal fun VideoViewerOverlay(viewer: VideoViewer, opening: VideoOpening, orig
         var near by remember { mutableStateOf(opening.from?.translate(-origin)?.takeUnless { reduced }) }
         var far by remember { mutableStateOf<Rect?>(null) }
         var drag by remember { mutableStateOf(Offset.Zero) }
-        var dragging by remember { mutableStateOf(false) }
+        // The video on its way back into place, for the next finger to catch
+        var rebound by remember { mutableStateOf<Job?>(null) }
         var closingFade by remember { mutableFloatStateOf(1f) }
         val dragScale = 1f - (drag.y.coerceAtLeast(0f) / container.height).coerceIn(0f, 1f) * 0.45f
         val dragFade = 1f - (abs(drag.y) / (container.height * 0.5f)).coerceIn(0f, 1f)
@@ -387,7 +396,6 @@ internal fun VideoViewerOverlay(viewer: VideoViewer, opening: VideoOpening, orig
             near = viewer.thumbnail(video.key)?.takeIf { it.visible && !landscape && !reduced }?.bounds?.translate(-origin)
             closingFade = dragFade
             drag = Offset.Zero
-            dragging = false
             phase = Phase.Closing
             // Let go with a fling, the video carries on at the finger's speed
             val from = far
@@ -427,8 +435,8 @@ internal fun VideoViewerOverlay(viewer: VideoViewer, opening: VideoOpening, orig
             scope.launch { shrink.animateTo(0f, Motion.settle(Motion.ProgressThreshold)) }
         }
 
-        // Closed from the window: it fades and shrinks where it is
-        fun closeMini() {
+        // Closed from the window: it fades and shrinks where it is, or, thrown off a side, on its way out
+        fun closeMini(velocity: Offset = Offset.Zero) {
             if (phase == Phase.Closing) return
             viewer.leave(video.key, player.currentPosition, duration)
             player.pause()
@@ -436,6 +444,13 @@ internal fun VideoViewerOverlay(viewer: VideoViewer, opening: VideoOpening, orig
             near = null
             closingFade = 0f
             phase = Phase.Closing
+            if (velocity != Offset.Zero) {
+                val from = miniRect
+                val out = Offset(if (velocity.x < 0f) -from.right else container.width - from.left, velocity.y * MiniThrow)
+                scope.launch {
+                    Animatable(Offset.Zero, Offset.VectorConverter).animateTo(out, Motion.dismiss(), initialVelocity = velocity) { far = from.translate(value) }
+                }
+            }
             scope.launch {
                 // Closed while still opening, it turns back from where it got to
                 progress.snapTo(progress.value.coerceAtMost(1f))
@@ -470,6 +485,7 @@ internal fun VideoViewerOverlay(viewer: VideoViewer, opening: VideoOpening, orig
         }
 
         val onClose by rememberUpdatedState<(Velocity) -> Unit> { close(it) }
+        val navigator = LocalNavigator.current
         BackHandler(enabled = phase != Phase.Closing && !mini) {
             if (turned) setLandscape(false) else close()
         }
@@ -565,6 +581,9 @@ internal fun VideoViewerOverlay(viewer: VideoViewer, opening: VideoOpening, orig
         )
         Box(modifier = Modifier.fillMaxSize().drawBehind { if (endDim > 0f) drawRect(Color.Black.copy(alpha = endDim)) })
 
+        val haptics = rememberHaptics()
+        // Felt where letting go starts to close the viewer, and where it stops doing so
+        val dismissFeel = remember(haptics) { ThresholdHaptics(haptics) }
         // Fingers on the video
         if (!shrunk) Box(
             modifier = Modifier
@@ -581,8 +600,12 @@ internal fun VideoViewerOverlay(viewer: VideoViewer, opening: VideoOpening, orig
                         tracker.addPosition(down.uptimeMillis, down.position)
                         var total = Offset.Zero
                         var gesture = Gesture.Tap
+                        dismissFeel.reset()
+                        // Caught on its way back, the video stays under the finger from where it is
+                        val caught = rebound?.isActive == true
+                        rebound?.cancel()
                         // Until it moves or lifts, a finger held still becomes a hold
-                        val decided = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        val decided = if (caught) Unit else withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                             while (true) {
                                 val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
                                 if (change == null || !change.pressed) break
@@ -599,7 +622,7 @@ internal fun VideoViewerOverlay(viewer: VideoViewer, opening: VideoOpening, orig
                                 }
                             }
                         }
-                        if (decided == null) gesture = Gesture.Hold
+                        if (caught) gesture = Gesture.Dismiss else if (decided == null) gesture = Gesture.Hold
                         when (gesture) {
                             Gesture.Tap -> {
                                 if (down.uptimeMillis - lastTap < doubleTap && pendingTap?.isActive == true) {
@@ -647,23 +670,22 @@ internal fun VideoViewerOverlay(viewer: VideoViewer, opening: VideoOpening, orig
                             }
 
                             Gesture.Dismiss -> {
-                                dragging = true
-                                drag = total
+                                if (!caught) drag = total
                                 while (true) {
                                     val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
                                     if (change == null || !change.pressed) break
                                     change.consume()
                                     drag += change.positionChange()
+                                    dismissFeel.update(drag.y > DragDismissDistance.toPx())
                                     tracker.addPosition(change.uptimeMillis, change.position)
                                 }
                                 val velocity = tracker.calculateVelocity()
-                                if (drag.y > 96.dp.toPx() || velocity.y > 900.dp.toPx()) {
+                                if (drag.y > DragDismissDistance.toPx() || velocity.y > 900.dp.toPx()) {
                                     onClose(Velocity(velocity.x, velocity.y))
                                 } else {
                                     // Back into place at the speed it was let go with
-                                    scope.launch {
+                                    rebound = scope.launch {
                                         Animatable(drag, Offset.VectorConverter).animateTo(Offset.Zero, Motion.settle(), initialVelocity = Offset(velocity.x, velocity.y)) { drag = value }
-                                        dragging = false
                                     }
                                 }
                             }
@@ -674,16 +696,18 @@ internal fun VideoViewerOverlay(viewer: VideoViewer, opening: VideoOpening, orig
                 },
         )
 
-        val showing = phase == Phase.Open && !dragging && !fast && !inPip && !mini && (chrome || sticky)
+        val showing = phase == Phase.Open && !fast && !inPip && !mini && (chrome || sticky)
         val chromeAlpha by animateFloatAsState(
             targetValue = if (showing) 1f else 0f,
             animationSpec = if (showing) Motion.fadeIn() else Motion.fadeOut(),
             label = "chrome",
         )
+        // Dragged, the controls fade with the video's distance and come back as it springs back
+        val controls = dragFade * (1f - m)
 
         ProvideMediaGlass(glass) {
             // The middle: where a seek is going, or why the video is not playing
-            if (phase == Phase.Open && !dragging && !inPip && !mini) {
+            if (phase == Phase.Open && !inPip && !shrunk) {
                 var loading by remember { mutableStateOf(false) }
                 val waiting = playback.error == null && playback.playWhenReady &&
                     (playback.state == Player.STATE_BUFFERING || !playback.firstFrame)
@@ -705,10 +729,21 @@ internal fun VideoViewerOverlay(viewer: VideoViewer, opening: VideoOpening, orig
                     else -> CenterShows.Nothing
                 }
                 // Pausing, playing on, finishing and failing refocus one into the other in place
-                Refocus(targetState = center, modifier = Modifier.align(Alignment.Center)) { shown ->
+                Refocus(targetState = center, modifier = Modifier.align(Alignment.Center).graphicsLayer { alpha = controls }) { shown ->
                     when (shown) {
                         CenterShows.Seek -> SeekTime(seekTarget ?: 0L, duration)
-                        CenterShows.Failure -> error?.let { Failure(it.message(signedIn), onRetry = ::retry) }
+                        CenterShows.Failure -> error?.let {
+                            val message = it.message(signedIn)
+                            // Signing in is what is missing, and the page to do it is under the viewer
+                            if (message == R.string.video_sign_in) {
+                                MediaFailure(stringResource(message), stringResource(R.string.button_login)) {
+                                    close()
+                                    navigator.navigate(LoginKey)
+                                }
+                            } else {
+                                MediaFailure(stringResource(message), stringResource(R.string.button_retry), ::retry)
+                            }
+                        }
                         CenterShows.Replay -> BigButton(Symbols.ReplayFill, stringResource(id = R.string.btn_play)) { togglePlaying() }
                         CenterShows.Play -> BigButton(Symbols.PlayArrowFill, stringResource(id = R.string.btn_play)) { togglePlaying() }
                         CenterShows.Loading -> WavyLoader(color = Color.White, modifier = Modifier.size(44.dp))
@@ -740,14 +775,14 @@ internal fun VideoViewerOverlay(viewer: VideoViewer, opening: VideoOpening, orig
                 }
             }
 
-            if (phase == Phase.Open && !dragging && !inPip && !mini && chromeAlpha < 1f) {
+            if (phase == Phase.Open && !inPip && !shrunk && chromeAlpha < 1f) {
                 ProgressLine(
                     fraction = if (duration > 0) position.toFloat() / duration else 0f,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
                         .padding(bottom = 6.dp)
-                        .graphicsLayer { alpha = 1f - chromeAlpha },
+                        .graphicsLayer { alpha = (1f - chromeAlpha) * controls },
                 )
             }
 
@@ -794,7 +829,7 @@ internal fun VideoViewerOverlay(viewer: VideoViewer, opening: VideoOpening, orig
                     onPip = { minimize() },
                     saving = viewer.saving[video.key],
                     onSave = { viewer.save(context, video) },
-                    modifier = Modifier.graphicsLayer { alpha = chromeAlpha },
+                    modifier = Modifier.graphicsLayer { alpha = chromeAlpha * dragFade },
                 )
             }
 
@@ -813,7 +848,7 @@ internal fun VideoViewerOverlay(viewer: VideoViewer, opening: VideoOpening, orig
                         val thrown = from + velocity * MiniThrow
                         val middle = thrown.x + miniSize.width / 2
                         if (middle < 0f || middle > container.width) {
-                            closeMini()
+                            closeMini(velocity)
                         } else {
                             scope.launch {
                                 miniAt.snapTo(from)
@@ -1041,16 +1076,23 @@ private fun BoxScope.VideoChrome(
                 .statusBarsPadding()
                 .padding(start = 12.dp + sides, top = 8.dp),
         )
-        if (onPip != null) {
-            TopButton(
-                icon = Symbols.PictureInPictureAlt,
-                description = stringResource(id = R.string.video_pip),
-                onClick = onPip,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .statusBarsPadding()
-                    .padding(end = 12.dp + sides, top = 8.dp),
-            )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(end = 12.dp + sides, top = 8.dp),
+        ) {
+            // Sideways there is no room for them over the playing controls
+            if (landscape) VideoActions(saving, onCopyLink, onShare, onSave)
+            if (onPip != null) {
+                TopButton(
+                    icon = Symbols.PictureInPictureAlt,
+                    description = stringResource(id = R.string.video_pip),
+                    onClick = onPip,
+                )
+            }
         }
 
         Column(
@@ -1076,17 +1118,15 @@ private fun BoxScope.VideoChrome(
                                 lineHeight = 20.sp,
                                 maxLines = if (expanded) 8 else 2,
                                 overflow = TextOverflow.Ellipsis,
+                                // Opening and closing, the caption grows and shrinks rather than jumping
                                 modifier = Modifier
                                     .padding(top = 2.dp)
+                                    .animateContentSize(Motion.settle(IntSize.VisibilityThreshold))
                                     .clickable(interactionSource = remember { MutableInteractionSource() }, indication = PressFeedback.overlay(Corners.xs)) { expanded = !expanded },
                             )
                         }
                     }
-                    MediaGlassActions {
-                        RoundAction(Symbols.Link, stringResource(id = R.string.title_copy_link), onCopyLink)
-                        RoundAction(Symbols.Share, stringResource(id = R.string.title_share), onShare)
-                        SaveAction(saving = saving, onClick = onSave)
-                    }
+                    VideoActions(saving, onCopyLink, onShare, onSave)
                 }
             }
             Row(
@@ -1150,7 +1190,7 @@ private fun Scrubber(
     modifier: Modifier = Modifier,
 ) {
     var pressed by remember { mutableStateOf(false) }
-    val held by animateFloatAsState(if (pressed) 1f else 0f, Motion.snap(), label = "held")
+    val held by animateFloatAsState(if (pressed) 1f else 0f, if (pressed) Motion.press() else Motion.release(), label = "held")
     val glassAvailable = isGlassAvailable()
     val track = 3.dp + 4.dp * held
     val length = duration.coerceAtLeast(1L)
@@ -1229,12 +1269,12 @@ private fun SeekTime(target: Long, duration: Long) {
 }
 
 @Composable
-private fun Failure(message: Int, onRetry: () -> Unit) {
+internal fun MediaFailure(message: String, action: String, onAction: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(text = stringResource(id = message), color = Color.White, fontSize = 15.sp)
-        MediaGlassPill(onClick = onRetry) {
+        Text(text = message, color = Color.White, fontSize = 15.sp)
+        MediaGlassPill(onClick = onAction) {
             Text(
-                text = stringResource(id = R.string.button_retry),
+                text = action,
                 color = Color.White,
                 fontSize = 14.sp,
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 7.dp),
@@ -1250,11 +1290,12 @@ private fun BigButton(icon: ImageVector, description: String, onClick: () -> Uni
 
 @Composable
 private fun ControlButton(icon: ImageVector, description: String, onClick: () -> Unit) {
+    val interactions = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
+            .pressScale(interactions)
             .size(36.dp)
-            .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(interactionSource = interactions, indication = PressFeedback.overlay(CircleShape), role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Refocus(targetState = icon) { Icon(imageVector = it, contentDescription = description, tint = Color.White, modifier = Modifier.size(26.dp)) }
@@ -1268,16 +1309,25 @@ private fun RoundAction(icon: ImageVector, description: String, onClick: () -> U
     }
 }
 
+/** What can be done with the video besides playing it. */
+@Composable
+private fun VideoActions(saving: Float?, onCopyLink: () -> Unit, onShare: () -> Unit, onSave: () -> Unit) {
+    MediaGlassActions {
+        RoundAction(Symbols.Link, stringResource(id = R.string.title_copy_link), onCopyLink)
+        RoundAction(Symbols.Share, stringResource(id = R.string.title_share), onShare)
+        SaveAction(saving = saving, description = stringResource(id = R.string.video_save), onClick = onSave)
+    }
+}
+
 /** A button along the top, over the video. */
 @Composable
 private fun TopButton(icon: ImageVector, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     MediaGlassIconButton(icon = icon, description = description, onClick = onClick, modifier = modifier, size = 40.dp)
 }
 
-/** Saves the video; while it downloads, a ring fills in the button's place, which then does nothing. */
+/** Saves the picture or video; while it downloads, a ring fills in the button's place, which then does nothing. */
 @Composable
-private fun SaveAction(saving: Float?, onClick: () -> Unit) {
-    val description = stringResource(id = R.string.video_save)
+internal fun SaveAction(saving: Float?, description: String, onClick: () -> Unit) {
     // Download, waiting, the ring and back each refocus into the next; the ring fills smoothly
     val face = when {
         saving == null -> 0
@@ -1330,6 +1380,9 @@ private fun speedLabel(speed: Float): String =
 private val Speeds = listOf(2f, 1.5f, 1.25f, 1f, 0.75f, 0.5f)
 
 private val TimeStyle = TextStyle(fontSize = 12.5.sp, fontFeatureSettings = "tnum")
+
+/** How far down the video is dragged for letting go to close it. */
+private val DragDismissDistance = 96.dp
 
 private const val ChromeTimeout = 3_000L
 

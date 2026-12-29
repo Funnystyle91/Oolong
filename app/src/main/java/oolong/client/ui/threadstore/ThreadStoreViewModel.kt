@@ -6,6 +6,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import oolong.client.R
 import oolong.client.arch.Actions
 import oolong.client.arch.MessageController
@@ -30,19 +31,49 @@ class ThreadStoreViewModel @Inject constructor(
     val removing: StateFlow<Set<Long>> get() = _removing
     private val _removing = MutableStateFlow(emptySet<Long>())
 
+    init {
+        // A thread read on from here comes back with its mark moved, or gone if it was taken out there
+        viewModelScope.launch {
+            repository.changes.collect { change ->
+                pager.update { threads ->
+                    if (change.markPostId == null) {
+                        threads.filterNot { it.threadId == change.threadId }
+                    } else {
+                        threads.map { if (it.threadId == change.threadId) it.readUpTo(change.markPostId) else it }
+                    }
+                }
+            }
+        }
+    }
+
     fun refresh() = pager.refresh()
 
     fun loadMore() = pager.loadMore()
 
-    /** Takes [thread] out of the store, and off the list once the server agrees. */
+    /** Takes [thread] out of the store, and off the list once the server agrees, with a way to put it back. */
     fun remove(thread: StoredThread) = actions.launch("remove-${thread.threadId}") {
         _removing.update { it + thread.threadId }
         runCatching { repository.remove(thread.threadId) }
             .also { _removing.update { it - thread.threadId } }
             .onSuccess {
+                val place = state.value.items.indexOfFirst { it.threadId == thread.threadId }
                 pager.update { threads -> threads.filterNot { it.threadId == thread.threadId } }
-                messages.show(R.string.delete_store_success)
+                offerBack(thread, place)
             }
             .onFailure { messages.showError(R.string.delete_store_failure, it) }
+    }
+
+    private fun offerBack(thread: StoredThread, place: Int) {
+        viewModelScope.launch {
+            if (!messages.ask(R.string.delete_store_success, R.string.button_undo)) return@launch
+            runCatching { repository.putBack(thread) }
+                .onSuccess {
+                    pager.update { threads ->
+                        if (threads.any { it.threadId == thread.threadId }) threads
+                        else threads.toMutableList().apply { add(place.coerceIn(0, size), thread) }
+                    }
+                }
+                .onFailure { messages.showError(R.string.message_add_favorite_failure, it) }
+        }
     }
 }

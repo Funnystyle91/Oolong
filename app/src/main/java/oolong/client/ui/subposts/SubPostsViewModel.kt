@@ -26,6 +26,7 @@ import oolong.client.arch.PagerState
 import oolong.client.arch.query.QueryClient
 import oolong.client.arch.query.pager
 import oolong.client.arch.query.withLatestEntities
+import oolong.client.arch.tellFailedRefresh
 import oolong.client.data.block.BlockMemo
 import oolong.client.data.block.BlockPlace
 import oolong.client.data.block.BlockRuleSource
@@ -35,12 +36,14 @@ import oolong.client.data.block.check
 import oolong.client.data.post.SentReplies
 import oolong.client.data.thread.FloorCursor
 import oolong.client.data.thread.FloorPage
+import oolong.client.data.thread.Posts
 import oolong.client.data.thread.SubPostSort
 import oolong.client.data.thread.SubPostSortStore
 import oolong.client.data.thread.SubPosts
 import oolong.client.data.thread.ThreadActions
 import oolong.client.data.thread.ThreadRepository
 import oolong.client.data.thread.post
+import oolong.client.data.thread.without
 import oolong.client.model.ForumSummary
 import oolong.client.model.Post
 import oolong.client.model.PostContent
@@ -250,12 +253,16 @@ class SubPostsViewModel @AssistedInject constructor(
                     effects.send(SubPostsEffect.NavigateUp)
                 } else {
                     subPosts.update { items -> items.filterNot { it.id == subPost.id } }
+                    floor.update { it?.copy(totalCount = (it.totalCount - 1).coerceAtLeast(0)) }
+                    // The floor in the thread behind, too
+                    client.update(Posts, page.post.id) { it.without(subPost.id) }
                 }
             }
             .onFailure { messages.showError(R.string.toast_delete_failure, it) }
     }
 
     init {
+        subPosts.state.tellFailedRefresh(viewModelScope, messages)
         sentReplies.to(threadId).filter { it.inPost == postId }.onEach { onReplySent(it.postId) }.launchIn(viewModelScope)
     }
 

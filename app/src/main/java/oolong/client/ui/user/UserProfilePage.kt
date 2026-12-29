@@ -22,9 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -35,8 +33,6 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
 import oolong.client.R
 import oolong.client.arch.LoadStatus
 import oolong.client.model.UserProfile
@@ -48,6 +44,9 @@ import oolong.client.navigation.UserProfileKey
 import oolong.client.navigation.transition.openedWithHero
 import oolong.client.navigation.transition.pageHeroTarget
 import oolong.client.ui.components.ErrorScreen
+import oolong.client.ui.components.LocalAccount
+import oolong.client.ui.components.OnChange
+import oolong.client.ui.components.OnLogin
 import oolong.client.ui.designsystem.Avatar
 import oolong.client.ui.designsystem.BackNavigationIcon
 import oolong.client.ui.designsystem.ContextMenuItem
@@ -90,12 +89,19 @@ fun UserProfilePage(
     viewModel: UserProfileViewModel = hiltViewModel<UserProfileViewModel, UserProfileViewModel.Factory> { it.create(key) },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // Signed in from here, whether the user is followed is known at last
+    OnLogin { viewModel.refreshAll() }
+    // Edited on the page this one leads to, the user's own profile shows it on coming back
+    val own = LocalAccount.current?.takeIf { it.uid == key.uid.toString() }
+    OnChange(own?.run { listOf(nameShow, portrait, intro, sex).joinToString("\n") }.orEmpty()) { if (own != null) viewModel.refreshProfile() }
     var showBlack by remember { mutableStateOf(false) }
     if (showBlack) {
         state.profile?.let { user ->
             BlackDialog(
                 name = user.nameShow.ifEmpty { user.name },
                 settings = state.black,
+                error = state.blackError,
+                onRetry = viewModel::loadBlack,
                 onSave = viewModel::setBlack,
                 onDismiss = { showBlack = false },
             )
@@ -130,7 +136,7 @@ fun UserProfilePage(
                     onFollow = viewModel::toggleFollow,
                     onUnfollow = viewModel::toggleFollow,
                     onRefresh = viewModel::refreshAll,
-                    loading = state.load == LoadStatus.Loading,
+                    loading = state.refreshing,
                     onAddToList = viewModel::addToList,
                     onBlack = {
                         viewModel.loadBlack()
@@ -180,7 +186,7 @@ private fun UserProfileContent(
     onFollow: () -> Unit,
     onUnfollow: () -> Unit,
     onRefresh: () -> Unit,
-    /** Whether the profile is loading again, which a pull shows until it is done. */
+    /** Whether the profile or its lists are loading again, which a pull shows until it is done. */
     loading: Boolean,
     onAddToList: (allow: Boolean) -> Unit,
     /** Opens the blacklist settings; null when no one is logged in. */
@@ -376,18 +382,6 @@ private fun UserProfileContentNormal(
                 )
             },
         ) { contentPadding ->
-            // A pull spins until the profile has loaded again: until loading has started and
-            // ended, or at most a while if it never starts
-            var pulled by remember { mutableStateOf(false) }
-            val currentLoading by rememberUpdatedState(loading)
-            LaunchedEffect(pulled) {
-                if (!pulled) return@LaunchedEffect
-                withTimeoutOrNull(PullMostMillis) {
-                    snapshotFlow { currentLoading }.first { it }
-                    snapshotFlow { currentLoading }.first { !it }
-                }
-                pulled = false
-            }
             ProvideContentColor(color = ExtendedTheme.colors.text) {
                 SharedHeaderPager(
                     state = header,
@@ -398,11 +392,8 @@ private fun UserProfileContentNormal(
                     // The header and the lists follow a pull; the colour behind them stays
                     frame = { content ->
                         PullRefresh(
-                            refreshing = pulled,
-                            onRefresh = {
-                                onRefresh()
-                                pulled = true
-                            },
+                            refreshing = loading,
+                            onRefresh = onRefresh,
                             indicatorTop = contentPadding.calculateTopPadding(),
                         ) { content() }
                     },
@@ -528,24 +519,29 @@ private fun UserProfileSkeleton(avatar: String?, onBack: () -> Unit) {
             GlassTopBar(title = {}, navigationIcon = { BackNavigationIcon(onBackPressed = onBack) })
         },
     ) { paddingValues ->
-        Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = paddingValues.calculateTopPadding())
-                .padding(HeaderPadding),
-        ) {
-            // At the size lists show it, so it is the copy at hand, there from the start
-            Avatar(
-                data = avatar,
-                contentDescription = null,
+        // Where the header will be: beside the lists on a wide window, over them otherwise
+        val wide = LocalWindowSizeClass.current.widthSizeClass == WindowWidthSizeClass.Expanded
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
-                    .pageHeroTarget()
-                    .size(ProfileAvatarSize),
-                decodedAt = Sizes.Small,
-            )
-            Box(modifier = Modifier.size(width = 160.dp, height = 24.dp).placeholder(visible = true, highlight = PlaceholderHighlight.fade()))
-            Box(modifier = Modifier.size(width = 220.dp, height = 16.dp).placeholder(visible = true, highlight = PlaceholderHighlight.fade()))
+                    .fillMaxHeight()
+                    .fillMaxWidth(if (wide) 0.75f else 1f)
+                    .padding(top = paddingValues.calculateTopPadding())
+                    .padding(HeaderPadding),
+            ) {
+                // At the size lists show it, so it is the copy at hand, there from the start
+                Avatar(
+                    data = avatar,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .pageHeroTarget()
+                        .size(ProfileAvatarSize),
+                    decodedAt = Sizes.Small,
+                )
+                Box(modifier = Modifier.size(width = 160.dp, height = 24.dp).placeholder(visible = true, highlight = PlaceholderHighlight.fade()))
+                Box(modifier = Modifier.size(width = 220.dp, height = 16.dp).placeholder(visible = true, highlight = PlaceholderHighlight.fade()))
+            }
         }
     }
 }
@@ -559,6 +555,3 @@ private fun WithBackBar(onBack: () -> Unit, content: @Composable () -> Unit) {
         Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) { content() }
     }
 }
-
-/** The longest a pull spins when loading never starts. */
-private const val PullMostMillis = 10_000L

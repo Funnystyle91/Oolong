@@ -1,7 +1,6 @@
 package oolong.client.ui.picker
 
 import android.net.Uri
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animate
@@ -10,7 +9,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -193,7 +191,8 @@ fun ImagePickerScreen(
                     AlbumSwitcher(
                         albums = state.albums,
                         albumId = state.albumId,
-                        enabled = readable,
+                        // One album is no choice
+                        enabled = readable && state.albums.size > 1,
                         onShowAlbum = onShowAlbum,
                     )
                 },
@@ -240,18 +239,16 @@ fun ImagePickerScreen(
 
                     PickerFace.Empty -> TipScreen(
                         title = { Text(text = stringResource(id = R.string.title_picker_empty)) },
+                        actions = {
+                            Button(onClick = onTakePhoto) { Text(text = stringResource(id = R.string.button_picker_take_photo)) }
+                        },
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(padding),
                     )
 
                     // Another album fades in over the one before, from its top
-                    PickerFace.Pictures -> AnimatedContent(
-                        targetState = state,
-                        contentKey = { it.albumId },
-                        transitionSpec = { fadeIn(Motion.fadeIn()) togetherWith fadeOut(Motion.fadeOut()) },
-                        label = "album",
-                    ) { shown ->
+                    PickerFace.Pictures -> ContentSwap(targetState = state, contentKey = { it.albumId }) { shown ->
                         ImageGrid(
                             state = shown,
                             columns = columns,
@@ -316,12 +313,11 @@ private fun AlbumSwitcher(
             )
             .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
     ) {
-        Text(
-            text = current?.let { albumName(it) } ?: stringResource(id = R.string.title_picker_all_images),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Refocus(
+            targetState = current?.let { albumName(it) } ?: stringResource(id = R.string.title_picker_all_images),
+            contentAlignment = Alignment.CenterStart,
             modifier = Modifier.weight(1f, fill = false),
-        )
+        ) { Text(text = it, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         if (enabled && albums.isNotEmpty()) {
             Icon(imageVector = Symbols.ArrowDropDown, contentDescription = null)
         }
@@ -759,24 +755,30 @@ private fun ImageCell(
             else if (image.isLong) PictureTag(stringResource(id = R.string.tag_picker_long))
             if (edited) PictureTag(stringResource(id = R.string.tag_picker_edited))
         }
-        if (!outOfReach) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .size(CircleTouch)
-                    .semantics {
-                        role = Role.Checkbox
-                        selected = order != null
-                        contentDescription = select
-                        onClick {
-                            onToggle()
-                            true
+        val circle by animateFloatAsState(if (outOfReach) 0f else 1f, if (outOfReach) Motion.fadeOut() else Motion.fadeIn(), label = "circle")
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .graphicsLayer { alpha = circle }
+                .size(CircleTouch)
+                .then(
+                    if (outOfReach) {
+                        Modifier
+                    } else {
+                        Modifier.semantics {
+                            role = Role.Checkbox
+                            selected = order != null
+                            contentDescription = select
+                            onClick {
+                                onToggle()
+                                true
+                            }
                         }
                     },
-            ) {
-                PickCircle(order = order, size = if (small) 20.dp else 24.dp)
-            }
+                ),
+        ) {
+            PickCircle(order = order, size = if (small) 20.dp else 24.dp)
         }
     }
 }
@@ -940,6 +942,8 @@ internal fun PickedStrip(
         items(state.selected, key = { it.toString() }) { uri ->
             val isLifted = lifted == uri
             val isDropped = dropped == uri
+            // The one shown is ringed, the ring going from tile to tile as pictures are turned
+            val ring by animateFloatAsState(if (uri == current) 1f else 0f, if (uri == current) Motion.fadeIn() else Motion.fadeOut(), label = "ring")
             val lift by animateFloatAsState(if (isLifted) 1f else 0f, if (isLifted) Motion.press() else Motion.release(), label = "lift")
             Box(
                 modifier = Modifier
@@ -992,7 +996,7 @@ internal fun PickedStrip(
                         .then(if (places != null) Modifier.placeIn(places, uri) { ThumbCorner } else Modifier)
                         .maskTo(SmoothCornerShape(CornerSize(ThumbCorner)))
                         .then(
-                            if (uri == current) Modifier.border(2.dp, Color.White, SmoothCornerShape(CornerSize(ThumbCorner)))
+                            if (ring > 0f) Modifier.border(2.dp, Color.White.copy(alpha = ring), SmoothCornerShape(CornerSize(ThumbCorner)))
                             else Modifier
                         ),
                 )
@@ -1006,12 +1010,9 @@ internal fun PickedStrip(
                             .clip(CircleShape)
                             .background(filled),
                     ) {
-                        Text(
-                            text = (state.selected.indexOf(uri) + 1).toString(),
-                            color = onFilled,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
+                        Refocus(targetState = state.selected.indexOf(uri) + 1) {
+                            Text(text = it.toString(), color = onFilled, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }

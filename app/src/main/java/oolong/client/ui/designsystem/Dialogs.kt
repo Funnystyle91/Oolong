@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.ButtonDefaults
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.ProvideTextStyle
@@ -45,6 +46,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,13 +65,20 @@ import oolong.core.designsystem.theme.SmoothCornerShape
 @Composable
 fun DialogScope.DialogPositiveButton(
     text: String,
+    enabled: Boolean = true,
+    destructive: Boolean = false,
     onClick: () -> Unit = {}
 ) {
+    // What can't be taken back is confirmed in red
+    val background = if (destructive) MaterialTheme.colors.error else ExtendedTheme.colors.emphasis
+    val content = if (destructive) MaterialTheme.colors.onError else ExtendedTheme.colors.onEmphasis
     Button(
         onClick = {
             onClick()
             dismiss()
         },
+        enabled = enabled,
+        colors = ButtonDefaults.buttonColors(backgroundColor = background, contentColor = content),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Text(
@@ -110,7 +119,7 @@ fun TimePickerDialog(
     onValueChange: ((String) -> Unit)? = null,
     onCancel: (() -> Unit)? = null,
     is24TimeFormat: Boolean = true,
-    confirmText: String = stringResource(id = R.string.button_sure_default),
+    confirmText: String = stringResource(id = R.string.button_save),
     cancelText: String = stringResource(id = R.string.button_cancel),
     content: @Composable (DialogScope.() -> Unit) = {},
 ) {
@@ -208,6 +217,7 @@ fun ConfirmDialog(
     onBack: (() -> Unit)? = null,
     confirmText: String = stringResource(id = R.string.button_sure_default),
     cancelText: String = stringResource(id = R.string.button_cancel),
+    destructive: Boolean = false,
     title: @Composable (DialogScope.() -> Unit)? = null,
     content: @Composable (DialogScope.() -> Unit) = {},
 ) {
@@ -218,7 +228,7 @@ fun ConfirmDialog(
         onBack = onBack,
         title = title,
         buttons = {
-            DialogPositiveButton(text = confirmText, onClick = onConfirm)
+            DialogPositiveButton(text = confirmText, destructive = destructive, onClick = onConfirm)
             DialogNegativeButton(text = cancelText, onClick = onCancel)
         },
     ) {
@@ -236,6 +246,7 @@ fun ConfirmDialog(
  * 带输入框的对话框
  *
  * @param onValueChange 输入框内容变化时的回调，返回true表示允许变化，false表示不允许变化
+ * @param canConfirm 当前内容能否确认；不能时按钮不可用，键盘上的「完成」也不确认
  */
 @Composable
 fun PromptDialog(
@@ -247,6 +258,8 @@ fun PromptDialog(
     onCancel: (() -> Unit)? = null,
     confirmText: String = stringResource(id = R.string.button_sure_default),
     cancelText: String = stringResource(id = R.string.button_cancel),
+    keyboardType: KeyboardType = KeyboardType.Text,
+    canConfirm: (String) -> Boolean = { true },
     title: @Composable (DialogScope.() -> Unit)? = null,
     content: @Composable (DialogScope.() -> Unit) = {},
 ) {
@@ -261,7 +274,7 @@ fun PromptDialog(
         onDismiss = onCancel,
         title = title,
         buttons = {
-            DialogPositiveButton(text = confirmText, onClick = { onConfirm.invoke(textVal) })
+            DialogPositiveButton(text = confirmText, enabled = canConfirm(textVal), onClick = { onConfirm.invoke(textVal) })
             DialogNegativeButton(text = cancelText, onClick = onCancel)
         },
     ) {
@@ -285,9 +298,16 @@ fun PromptDialog(
                     if (onValueChange.invoke(it, textVal)) textVal = it
                 },
                 maxLines = 1,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(
-                    onDone = { softwareKeyboardController?.hide() }
+                    // The keyboard's own way to say done, which spares reaching for the button
+                    onDone = {
+                        if (canConfirm(textVal)) {
+                            softwareKeyboardController?.hide()
+                            onConfirm(textVal)
+                            dismiss()
+                        }
+                    }
                 ),
                 modifier = Modifier
                     .focusRequester(focusRequester)
@@ -351,6 +371,7 @@ fun BaseDialog(
             },
             properties = AnyPopDialogProperties(
                 direction = direction,
+                isAppearanceLightNavigationBars = !ExtendedTheme.colors.isNightMode,
                 // Going back closes the dialog by itself, unless [onBack] says what else it does
                 dismissOnBackPress = cancelable && onBack == null,
                 dismissOnClickOutside = cancelableOnTouchOutside,

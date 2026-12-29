@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,6 +72,7 @@ import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.PressFeedback
 import oolong.core.designsystem.theme.SmoothCornerShape
 import oolong.core.designsystem.theme.TextStyles
+import oolong.core.designsystem.theme.pressScale
 
 private enum class ItemType { Top, PlainText, SingleMedia, MultiMedia, Video }
 
@@ -98,10 +100,11 @@ internal fun ForumThreadList(
         else -> 1f
     }
     val items = list.items
-    val tops = remember(items) { items.filter { it.pinned } }
+    // One the rules let show leads, as the button that folds them is on the first
+    val tops = remember(items) { items.filter { it.pinned && it.block?.hidden != true }.sortedBy { it.blocked } }
     val threads = remember(items) { items.filterNot { it.pinned } }
     // One line alone is not worth folding
-    val foldable = tops.size >= 2
+    val foldable = tops.size >= 2 && !tops.first().blocked
     val folded = foldable && topsFolded
     val peeker = rememberThreadPeeker()
     val onOpenThread = remember(onEvent) { { thread: ThreadSummary -> onEvent(ForumEvent.OpenThread(thread)) } }
@@ -159,7 +162,7 @@ internal fun ForumThreadList(
                                 } else null,
                             )
                         }
-                        Reveal(tops.drop(1).takeIf { foldable && !folded }) { rest ->
+                        Reveal(tops.drop(1).takeIf { it.isNotEmpty() && !folded }) { rest ->
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 rest.forEach { item ->
                                     key(item.thread.id) {
@@ -232,9 +235,11 @@ private fun FoldTopsButton(count: Int, folded: Boolean, onClick: () -> Unit) {
         stringResource(id = R.string.button_fold_forum_tops)
     }
     val turn by animateFloatAsState(if (folded) 0f else 180f, Motion.settle(), label = "foldTops")
+    val press = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
-            .clickable(interactionSource = null, indication = PressFeedback.overlay(SmoothCornerShape.Capsule), onClick = onClick)
+            .pressScale(press)
+            .clickable(interactionSource = press, indication = PressFeedback.overlay(SmoothCornerShape.Capsule), onClick = onClick)
             .clearAndSetSemantics { contentDescription = description }
             .padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,

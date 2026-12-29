@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -167,8 +168,8 @@ internal fun ForumBarTitle(forum: ForumDetail, onEvent: (ForumEvent) -> Unit) {
     val avatarDock = rememberScrollProgress(ForumAvatarAnchor)
     val nameDock = rememberScrollProgress(ForumNameAnchor)
     val openDetail = Modifier.clickable(
-        interactionSource = remember { MutableInteractionSource() },
-        indication = null,
+        interactionSource = null,
+        indication = PressFeedback.overlay(SmoothCornerShape(6.dp)),
         onClick = { onEvent(ForumEvent.OpenDetail) },
     )
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -208,8 +209,10 @@ private fun ForumHeaderDetails(
             ForumStat(forum.memberCount.getShortNumString(), stringResource(id = R.string.forum_stat_members))
             Spacer(modifier = Modifier.width(24.dp))
             ForumStat(forum.threadCount.getShortNumString(), stringResource(id = R.string.forum_stat_threads))
-            // Following swaps today's sign-ins for the viewer's level; both fade where they are
-            AnimatedVisibility(visible = !forum.liked, enter = StatEnter, exit = StatExit) {
+            // Following swaps today's sign-ins for the viewer's level; both fade where they are, the
+            // sign-ins giving up their room as they go so the level isn't pressed by it.
+            // The server leaves the sign-ins out for a guest, which would read as none
+            AnimatedVisibility(visible = !forum.liked && forum.todaySignCount > 0, enter = StatEnter, exit = StatExit + shrinkHorizontally(Motion.dismiss())) {
                 Row {
                     Spacer(modifier = Modifier.width(24.dp))
                     ForumStat(forum.todaySignCount.getShortNumString(), stringResource(id = R.string.forum_stat_signed_today))
@@ -475,17 +478,26 @@ internal fun ForumTopBar(
     )
 }
 
-/** The forum's ⋮ menu: sharing it, putting it on the home screen and, if followed, unfollowing it. */
+/**
+ * The forum's ⋮ menu: posting in it with [canPost], for when nothing else on the page does, what
+ * there is to know about it, sharing it, putting it on the home screen and, if followed,
+ * unfollowing it. Until [forum] is known only sharing works, so only that is there.
+ */
 @Composable
-internal fun forumMenu(onEvent: (ForumEvent) -> Unit, liked: Boolean): () -> List<ContextMenuItem> {
+internal fun forumMenu(onEvent: (ForumEvent) -> Unit, forum: ForumDetail?, canPost: Boolean = false): () -> List<ContextMenuItem> {
+    val post = stringResource(id = R.string.title_new_thread)
+    val about = stringResource(id = R.string.title_forum_info)
     val share = stringResource(id = R.string.title_share)
     val toDesktop = stringResource(id = R.string.title_send_to_desktop)
     val unfollow = stringResource(id = R.string.title_unfollow)
     return {
         listOfNotNull(
+            ContextMenuItem(Symbols.Edit, post) { onEvent(ForumEvent.NewThread) }.takeIf { canPost && forum != null },
+            ContextMenuItem(Symbols.Info, about) { onEvent(ForumEvent.OpenDetail) }.takeIf { forum != null },
             ContextMenuItem(Symbols.Share, share) { onEvent(ForumEvent.Share) },
-            ContextMenuItem(Symbols.AddToHomeScreen, toDesktop) { onEvent(ForumEvent.SendToDesktop) },
-            ContextMenuItem(Symbols.HeartBroken, unfollow) { onEvent(ForumEvent.Unfollow) }.takeIf { liked },
+            ContextMenuItem(Symbols.AddToHomeScreen, toDesktop) { onEvent(ForumEvent.SendToDesktop) }.takeIf { forum != null },
+            ContextMenuItem(Symbols.HeartBroken, unfollow, startsGroup = true, destructive = true) { onEvent(ForumEvent.Unfollow) }
+                .takeIf { forum?.liked == true },
         )
     }
 }
@@ -532,10 +544,16 @@ internal fun ForumTabRow(
                 val sorts = SortTypes.zip(
                     listOf(stringResource(id = R.string.title_sort_by_reply), stringResource(id = R.string.title_sort_by_send)),
                 )
+                // As with the class, an order other than the usual one joins the name
+                val name = if (selected && sortType == ForumSort.POST_TIME) {
+                    stringResource(R.string.tab_forum_good_class, tab.title(), stringResource(R.string.tab_forum_sort_by_send))
+                } else {
+                    tab.title()
+                }
                 TabClickMenu(
                     selected = selected,
                     onClick = { onSelect(index) },
-                    text = { TabText(tab.title(), selected) },
+                    text = { Refocus(targetState = name) { TabText(it, selected) } },
                     items = { choiceMenuItems(sorts, sortType) { onEvent(ForumEvent.SetSort(it)) } },
                     selectedContentColor = ExtendedTheme.colors.text,
                     unselectedContentColor = ExtendedTheme.colors.textSecondary

@@ -36,6 +36,9 @@ import coil3.transform.RoundedCornersTransformation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import oolong.client.R
@@ -262,10 +265,19 @@ object ImageUtil {
         }
         url ?: return
         saving(context) {
-            val image = context.downloadImage(url)
-            reportSaved(context, image?.let { writeDownloadToGallery(context, url, it) })
+            // Asked for again while it is being saved, a picture is not saved twice
+            if (url in savingUrls.getAndUpdate { it + url }) return@saving
+            try {
+                val image = context.downloadImage(url)
+                reportSaved(context, image != null && writeDownloadToGallery(context, url, image) != null)
+            } finally {
+                savingUrls.update { it - url }
+            }
         }
     }
+
+    /** The pictures being saved to the gallery on their own, by url. */
+    val savingUrls = MutableStateFlow(emptySet<String>())
 
     /** Saves the pictures at [urls] to the gallery, so that one showing the newest first has them in this order. */
     fun downloadAll(context: Context, urls: List<String>) {
@@ -273,20 +285,18 @@ object ImageUtil {
             withContext(Dispatchers.Main) {
                 context.toastShort(context.resources.getQuantityString(R.plurals.toast_saving_pictures, urls.size, urls.size))
             }
-            var place: String? = null
             var saved = 0
             for (url in urls.asReversed()) {
-                val written = context.downloadImage(url)?.let { writeDownloadToGallery(context, url, it) } ?: continue
-                place = written
+                context.downloadImage(url)?.let { writeDownloadToGallery(context, url, it) } ?: continue
                 saved++
                 // The gallery tells times apart by the second
                 delay(1000 - System.currentTimeMillis() % 1000)
             }
-            val at = place ?: return@saving reportSaved(context, null)
+            if (saved == 0) return@saving reportSaved(context, false)
             withContext(Dispatchers.Main) {
                 context.toastShort(
                     if (saved == urls.size) {
-                        context.getString(R.string.toast_photo_saved, at)
+                        context.getString(R.string.toast_photo_saved)
                     } else {
                         context.getString(R.string.toast_some_pictures_saved, saved, urls.size - saved)
                     }
@@ -299,7 +309,7 @@ object ImageUtil {
     fun saveToGallery(context: Context, file: File) = saving(context) {
         val bytes = file.readBytes()
         val mime = PictureFormat.of(bytes)?.mimeType ?: "image/jpeg"
-        reportSaved(context, writeToGallery(context, bytes, file.name, mime))
+        reportSaved(context, writeToGallery(context, bytes, file.name, mime) != null)
     }
 
     /** Runs [save] in the background once the app may write to the gallery, which old systems ask the user. */
@@ -362,9 +372,9 @@ object ImageUtil {
         }
     }
 
-    /** Says a picture was saved to [place], or null, that it couldn't be. */
-    private suspend fun reportSaved(context: Context, place: String?) = withContext(Dispatchers.Main) {
-        context.toastShort(place?.let { context.getString(R.string.toast_photo_saved, it) } ?: context.getString(R.string.toast_save_pic_failed))
+    /** Says whether a picture was [saved]. */
+    private suspend fun reportSaved(context: Context, saved: Boolean) = withContext(Dispatchers.Main) {
+        context.toastShort(if (saved) R.string.toast_photo_saved else R.string.toast_save_pic_failed)
     }
 
     private fun checkGifFile(file: File) {

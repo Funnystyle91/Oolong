@@ -19,4 +19,7 @@ data class StoredThread(
     val newPostCount: Int,
 ) {
     val hasUpdate: Boolean get() = newPostCount > 0 && latestFloor > 0
+
+    /** The thread once read up to [postId]; how many posts are left after it is only known when that is none. */
+    fun readUpTo(postId: Long) = copy(markPostId = postId, newPostCount = if (postId >= maxPostId) 0 else newPostCount)
 }

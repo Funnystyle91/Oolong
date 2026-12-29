@@ -72,9 +72,10 @@ fun <S> SettingsContent(
     page.Effects(state)
     val environment = rememberSettingsEnvironment()
     // Which rows show now, read here: the lists of rows are built outside composition
+    val hiddenGroups = buildSet { page.groups.forEach { group -> if (group.shown?.invoke(state) == false) add(group) } }
     val hidden = buildSet {
         page.groups.forEach { group ->
-            group.items.forEach { item -> if (item is SettingsRow && item.shown?.invoke(state) == false) add(item) }
+            group.items.forEach { item -> if (item is SettingsRow && (item.shown?.invoke(state) == false || group in hiddenGroups)) add(item) }
         }
     }
     val scroll = rememberScrollState()
@@ -98,7 +99,12 @@ fun <S> SettingsContent(
             replacement()
         } else {
             page.groups.forEach { group ->
-                if (group.available.isMet(environment)) group(group, state, environment, hidden, highlight)
+                if (!group.available.isMet(environment)) return@forEach
+                if (group.shown == null) {
+                    group(group, state, environment, hidden, highlight)
+                } else {
+                    prefsShownWhile(group !in hiddenGroups, key = group) { group(group, state, environment, hidden, highlight) }
+                }
             }
         }
     }

@@ -63,6 +63,7 @@ import oolong.client.ui.designsystem.GlassScaffold
 import oolong.client.ui.designsystem.GlassTopBar
 import oolong.client.ui.designsystem.GlassTopBarTitle
 import oolong.client.ui.designsystem.MyBackHandler
+import oolong.client.ui.designsystem.Refocus
 import oolong.client.ui.designsystem.Slider
 import oolong.client.ui.designsystem.Switch
 import oolong.client.ui.designsystem.maskTo
@@ -203,7 +204,10 @@ private fun FontSizeSlider(state: FontSizeState) {
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f),
             )
-            Text(text = label, color = colors.textSecondary, fontSize = 14.sp)
+            // Follows the thumb step by step; only following the system or not refocuses
+            Refocus(targetState = label to draft.followSystem, contentKey = { it.second }, contentAlignment = Alignment.CenterEnd) { (text, _) ->
+                Text(text = text, color = colors.textSecondary, fontSize = 14.sp)
+            }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(text = "A", color = colors.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)

@@ -1,6 +1,7 @@
 package oolong.client.data.store
 
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import oolong.client.arch.IoDispatcher
 import oolong.client.arch.Page
@@ -13,13 +14,20 @@ import javax.inject.Inject
 /** The threads the user stored to read later. */
 class ThreadStoreRepository @Inject constructor(
     private val remote: ThreadRemoteDataSource,
+    private val storeChanges: StoreChanges,
     @IoDispatcher private val io: CoroutineDispatcher,
 ) {
+    /** What thread pages change about the stored threads. */
+    val changes: Flow<StoreChange> get() = storeChanges.flow
+
     /** A page (from 0) of the stored threads; the list ends at the first empty page. */
     suspend fun page(page: Int): Page<Int, StoredThread> = withContext(io) {
         val threads = remote.threadStore(page).storeThread.mapNotNull { it.toStoredThread() }
         Page(threads, next = (page + 1).takeIf { threads.isNotEmpty() })
     }
+
+    /** Stores the thread again after [remove], read up to where it was. */
+    suspend fun putBack(thread: StoredThread) = withContext(io) { remote.addStore(thread.threadId, thread.markPostId) }
 
     suspend fun remove(threadId: Long) = withContext(io) { remote.removeStore(threadId, forumId = null) }
 }

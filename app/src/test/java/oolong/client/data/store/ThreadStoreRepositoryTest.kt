@@ -15,7 +15,7 @@ import kotlin.test.assertNull
 
 class ThreadStoreRepositoryTest {
     private val remote = mockk<ThreadRemoteDataSource>(relaxed = true)
-    private val repository = ThreadStoreRepository(remote, Dispatchers.Unconfined)
+    private val repository = ThreadStoreRepository(remote, StoreChanges(), Dispatchers.Unconfined)
 
     @Test
     fun `maps stored threads and pages on until a page is empty`() = runTest {
@@ -46,5 +46,12 @@ class ThreadStoreRepositoryTest {
         repository.remove(9)
 
         coVerify { remote.removeStore(9, null) }
+    }
+
+    @Test
+    fun `puts a thread back read up to where it was`() = runTest {
+        repository.putBack(StoredThread(9, "t", null, deleted = false, markPostId = 50, maxPostId = 100, latestFloor = 30, newPostCount = 2))
+
+        coVerify { remote.addStore(9, 50) }
     }
 }

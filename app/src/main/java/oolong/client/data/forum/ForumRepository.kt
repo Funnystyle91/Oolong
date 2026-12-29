@@ -233,6 +233,11 @@ class ForumRepository @Inject constructor(
         forum.copy(liked = false)
     }
 
+    suspend fun unlike(id: Long, name: String) = withContext(io) {
+        likeRemote.unfavolike(id, name)
+        followed.changed()
+    }
+
     suspend fun signIn(forum: ForumDetail, tbs: String?): ForumSignIn = withContext(io) {
         val info = checkNotNull(signRemote.sign(forum.id, forum.name, tbs).userInfo)
         followed.changed()
@@ -349,16 +354,11 @@ internal fun FrsPageResponseData.postingRefused(): String? {
 private const val CUSTOM_TAB_TYPE = 15
 
 private fun ForumRuleDetailResponseData.toForumRuleDetail(emoticons: EmoticonRegistry): ForumRuleDetail {
-    val bazhu = checkNotNull(bazhu)
     return ForumRuleDetail(
         title = title,
         publishTime = publish_time,
         preface = preface,
-        author = ForumRuleAuthor(
-            name = bazhu.user_name,
-            nameShow = bazhu.name_show,
-            portrait = bazhu.portrait,
-        ),
+        author = bazhu?.let { ForumRuleAuthor(name = it.user_name, nameShow = it.name_show, portrait = it.portrait) },
         rules = if (sections.isNotEmpty()) {
             sections.map { it.toRuleItem(emoticons) }
         } else {

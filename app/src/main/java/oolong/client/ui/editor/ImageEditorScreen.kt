@@ -111,14 +111,12 @@ fun ImageEditorScreen(
                 },
                 actionsInCapsule = false,
                 actions = {
-                    Button(
+                    DoneButton(
+                        saving = saving,
                         onClick = { state.crop()?.let(onDone) },
-                        enabled = picture != null && !saving,
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                        enabled = picture != null,
                         modifier = Modifier.padding(end = 12.dp),
-                    ) {
-                        Text(text = stringResource(id = R.string.button_finish))
-                    }
+                    )
                 },
             )
         },
@@ -314,7 +312,7 @@ private class CropState(private val scope: CoroutineScope) {
         }
     }
 
-    private fun to(turns: Int, scale: Float, offset: Offset, spec: AnimationSpec<Float> = Motion.morph(), then: () -> Unit = {}) {
+    private fun to(turns: Int, scale: Float, offset: Offset, spec: AnimationSpec<Float> = Motion.settle(Motion.ProgressThreshold), then: () -> Unit = {}) {
         animation?.cancel()
         val fromDegrees = degrees
         val fromScale = this.scale
@@ -347,7 +345,7 @@ private fun CropArea(
 ) {
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
-    val grid by animateFloatAsState(if (state.touching) 1f else 0f, Motion.snap(), label = "grid")
+    val grid by animateFloatAsState(if (state.touching) 1f else 0f, if (state.touching) Motion.fadeIn() else Motion.fadeOut(), label = "grid")
     val dim = Color.Black.copy(alpha = 0.6f)
     val line = Color.White
     var frameRect by remember { mutableStateOf(Rect.Zero) }

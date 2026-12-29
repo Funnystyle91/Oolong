@@ -54,6 +54,7 @@ import oolong.client.ui.components.relativeTime
 import oolong.client.ui.designsystem.Avatar
 import oolong.client.ui.designsystem.IconButton
 import oolong.client.ui.designsystem.MyLazyColumn
+import oolong.client.ui.designsystem.motionItem
 import oolong.client.ui.designsystem.placeholder.PlaceholderHighlight
 import oolong.client.ui.designsystem.placeholder.fade
 import oolong.client.ui.designsystem.placeholder.placeholder
@@ -121,7 +122,7 @@ fun ForumMemberContent(
                 }
             }
             items(items = threads.items, key = { it.id }) { thread ->
-                MemberThread(thread, onClick = { onOpenThread(thread) })
+                MemberThread(thread, onClick = { onOpenThread(thread) }, modifier = Modifier.motionItem(this))
             }
             when {
                 threads.items.isNotEmpty() -> loadMoreFooter(threads.append, threads.hasMore, onRetry = onRetry)
@@ -140,7 +141,7 @@ fun ForumMemberContent(
                         style = TextStyles.label,
                         color = ExtendedTheme.colors.textSecondary,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = SheetMargin, vertical = 36.dp),
+                        modifier = Modifier.motionItem(this).fillMaxWidth().padding(horizontal = SheetMargin, vertical = 36.dp),
                     )
                 }
             }
@@ -232,11 +233,12 @@ private fun MemberFigures(state: ForumMemberState) {
     val waiting = state.load == LoadStatus.Loading
     Row(modifier = Modifier.fillMaxWidth()) {
         val followed = member?.followedDays
-        if (member != null && followed == null) {
-            MemberFigure(stringResource(id = R.string.forum_member_not_followed), stringResource(id = R.string.forum_member_this_forum), waiting = false)
-        } else {
-            MemberFigure(followed?.let { days(it) }, stringResource(id = R.string.forum_member_followed), waiting)
-        }
+        val stranger = member != null && followed == null
+        MemberFigure(
+            if (stranger) stringResource(id = R.string.forum_member_not_followed) else followed?.let { days(it) },
+            stringResource(id = if (stranger) R.string.forum_member_this_forum else R.string.forum_member_followed),
+            waiting,
+        )
         MemberFigure(member?.let { days(it.signedDays) }, stringResource(id = R.string.forum_member_signed), waiting)
         MemberFigure(
             member?.threadCount?.takeUnless { state.threadsHidden }?.getShortNumString(),
@@ -268,12 +270,12 @@ private fun RowScope.MemberFigure(value: String?, label: String, waiting: Boolea
 
 /** A thread without its author or forum, which the sheet names. */
 @Composable
-private fun MemberThread(thread: ThreadSummary, onClick: () -> Unit) {
+private fun MemberThread(thread: ThreadSummary, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = ExtendedTheme.colors
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(horizontal = SheetMargin, vertical = 12.dp),
@@ -333,9 +335,12 @@ private fun levelColor(level: Int): Color {
     return if (ExtendedTheme.colors.isNightMode) color else color.run { copy(red = red * Deeper, green = green * Deeper, blue = blue * Deeper) }
 }
 
+/** Covered while [waiting]; what comes fades in as the cover goes. */
 @Composable
-private fun Modifier.waiting(waiting: Boolean): Modifier =
-    if (waiting) placeholder(visible = true, shape = Corners.xs, highlight = PlaceholderHighlight.fade()) else this
+private fun Modifier.waiting(waiting: Boolean): Modifier {
+    val covered = remember { waiting }
+    return if (waiting || covered) placeholder(visible = waiting, shape = Corners.xs, highlight = PlaceholderHighlight.fade()) else this
+}
 
 private val SheetMargin = 20.dp
 

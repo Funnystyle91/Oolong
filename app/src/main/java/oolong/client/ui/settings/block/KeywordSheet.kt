@@ -48,6 +48,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import oolong.client.R
 import oolong.client.ui.designsystem.Button
+import oolong.client.ui.designsystem.Refocus
 import oolong.client.ui.designsystem.SecondaryButton
 import oolong.client.ui.designsystem.WordPicker
 import oolong.client.ui.designsystem.rememberWordPickerState
@@ -122,10 +123,12 @@ fun KeywordSheet(text: String, onBlock: (List<String>) -> Unit, onDismiss: () ->
                             },
                             color = colors.accent,
                         ) {
-                            Text(
-                                text = stringResource(id = if (typing) R.string.keywords_pick else R.string.keywords_type),
-                                style = TextStyles.label,
-                            )
+                            Refocus(targetState = typing) {
+                                Text(
+                                    text = stringResource(id = if (it) R.string.keywords_pick else R.string.keywords_type),
+                                    style = TextStyles.label,
+                                )
+                            }
                         }
                     }
                 }

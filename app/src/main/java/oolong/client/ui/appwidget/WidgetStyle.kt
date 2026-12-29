@@ -162,6 +162,8 @@ internal fun openApp(context: Context): Action =
     )
 
 internal object WidgetLinks {
+    const val Login = "oolong://login"
+
     fun thread(id: Long) = "oolong://thread/$id"
 
     fun forum(name: String) = "oolong://forum/${Uri.encode(name)}"

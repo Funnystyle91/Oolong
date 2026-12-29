@@ -75,6 +75,7 @@ import oolong.client.ui.designsystem.theme.TiebaLiteTheme
 import oolong.client.ui.designsystem.window.FullColorWindow
 import oolong.client.ui.designsystem.window.isHdr
 import oolong.client.util.toastShort
+import oolong.core.designsystem.theme.LocalReduceMotion
 import oolong.core.designsystem.theme.Motion
 import java.io.File
 import kotlin.math.roundToInt
@@ -194,8 +195,10 @@ private fun EditorOverlay(session: ImageEditor.Session, onCovering: (Boolean) ->
     val work = remember(session) { EditorWork(context.applicationContext, session.request) }
     // 0 away, 1 open: the editor's chrome and black follow it, and so does a flight
     val shown = remember { Animatable(0f, Motion.ProgressThreshold) }
+    // With motion reduced it only fades in and out where it is
+    val reduced = LocalReduceMotion.current
     // Whether it grows out of a place on the page, rather than coming in where it is
-    val hasOrigin = remember(session) { session.from() != null }
+    val hasOrigin = remember(session) { !reduced && session.from() != null }
     var flight by remember { mutableStateOf<Flight?>(null) }
     var closing by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -213,14 +216,14 @@ private fun EditorOverlay(session: ImageEditor.Session, onCovering: (Boolean) ->
         if (!closing) {
             closing = true
             onCovering(false)
-            val target = session.back(written)
+            val target = session.back(written)?.takeUnless { reduced }
             val look = ready(written)
             scope.launch {
                 if (target != null && look != null) {
                     val (bounds, corner) = place(target)
                     flight = Flight(look.first, bounds, corner, look.second, 0f)
                 }
-                shown.animateTo(0f, Motion.dismiss())
+                shown.animateTo(0f, if (reduced) Motion.fadeOut() else Motion.dismiss(Motion.ProgressThreshold))
                 onClosed(written)
             }
         }
@@ -253,13 +256,13 @@ private fun EditorOverlay(session: ImageEditor.Session, onCovering: (Boolean) ->
     // Without a place to come from, it comes in at once; with one, once the picture is placed
     LaunchedEffect(Unit) {
         if (!hasOrigin) {
-            shown.animateTo(1f, Motion.present())
+            shown.animateTo(1f, if (reduced) Motion.fadeIn() else Motion.present(Motion.ProgressThreshold))
             if (!closing) onCovering(true)
         }
     }
     val fly: (ImageBitmap, Rect) -> Unit = { image, to ->
         val from = session.from()
-        if (from != null && flight == null && shown.value == 0f && !closing) {
+        if (hasOrigin && from != null && flight == null && shown.value == 0f && !closing) {
             val (bounds, corner) = place(from)
             // Out of its place on the page (shown at 0) into the editor (at 1)
             flight = Flight(image, bounds, corner, to, 0f)
@@ -305,7 +308,7 @@ private fun EditorOverlay(session: ImageEditor.Session, onCovering: (Boolean) ->
                         val p = shown.value
                         alpha = p.coerceIn(0f, 1f)
                         // Coming in place, it grows a little; flying, the picture moves instead
-                        val scale = if (!hasOrigin && flight == null) lerp(0.94f, 1f, p) else 1f
+                        val scale = if (!reduced && !hasOrigin && flight == null) lerp(0.94f, 1f, p) else 1f
                         scaleX = scale
                         scaleY = scale
                     },
@@ -321,7 +324,7 @@ private fun EditorOverlay(session: ImageEditor.Session, onCovering: (Boolean) ->
                                 renderer = renderer,
                                 initial = work.initial,
                                 saving = saving,
-                                onCancel = { close(false) },
+                                onCancel = { if (!saving) close(false) },
                                 onDone = { result -> finish { work.save(renderer, result) } },
                                 pictureHidden = hidden,
                                 onReady = { state ->
@@ -333,13 +336,13 @@ private fun EditorOverlay(session: ImageEditor.Session, onCovering: (Boolean) ->
                     }
 
                     is CropRequest -> {
-                        BackHandler(enabled = !closing) { close(false) }
+                        BackHandler(enabled = !closing) { if (!saving) close(false) }
                         ImageEditorScreen(
                             picture = picture,
                             aspect = request.aspect,
                             round = request.round,
                             saving = saving,
-                            onCancel = { close(false) },
+                            onCancel = { if (!saving) close(false) },
                             onDone = { crop -> finish { work.save(crop) } },
                             pictureHidden = hidden,
                             onFrame = { frame ->

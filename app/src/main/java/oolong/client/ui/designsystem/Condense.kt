@@ -33,7 +33,7 @@ fun Modifier.condense(
     }
     if (settled) return this
     // With motion reduced it only fades
-    if (LocalReduceMotion.current) return graphicsLayer { alpha = (progress() * fadeFaster).coerceIn(0f, 1f) }
+    if (LocalReduceMotion.current) return graphicsLayer { alpha = progress().coerceIn(0f, 1f) }
     return condensing(progress, blur, rise, scale, fadeFaster)
 }
 

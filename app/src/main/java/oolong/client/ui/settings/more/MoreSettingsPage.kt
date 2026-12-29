@@ -12,6 +12,7 @@ import androidx.annotation.StringRes
 import androidx.annotation.VisibleForTesting
 import androidx.compose.material.ExperimentalMaterialApi
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +38,7 @@ import oolong.client.navigation.Navigator
 import oolong.client.navigation.ProvideNavigator
 import oolong.client.navigation.StorageKey
 import oolong.client.navigation.WidgetsKey
+import oolong.client.ui.designsystem.AppDialogs
 import oolong.client.ui.settings.components.Availability
 import oolong.client.ui.settings.components.SettingsHeader
 import oolong.client.ui.settings.components.SettingsPage
@@ -46,12 +48,15 @@ import oolong.client.ui.settings.components.prefs.PrefsExternal
 import oolong.client.ui.settings.components.prefs.widgets.TextPref
 import oolong.client.ui.settings.components.res
 import oolong.client.ui.settings.components.stored
+import oolong.client.util.toastShort
 
 /** What the other settings page knows only while it shows. */
 class MoreState(
     /** How much the app keeps on the device, null until measured. */
     val storageTotal: Long?,
     val legacySource: LegacyImport.Source,
+    /** Whether the built-in browser remembers what some site may do. */
+    val sitePermissions: MutableState<Boolean>,
 )
 
 /** Everything else: links, storage and troubleshooting. */
@@ -71,7 +76,8 @@ object MoreSettings : SettingsPage<MoreState>(R.string.title_settings_more, More
             val job = coroutineScope.launch { storageTotal = measureStorage(context) }
             onPauseOrDispose { job.cancel() }
         }
-        return MoreState(storageTotal, legacySource)
+        val sitePermissions = remember { mutableStateOf(AppDialogs.hasRemembered(context)) }
+        return MoreState(storageTotal, legacySource, sitePermissions)
     }
 
     override fun SettingsScope<MoreState>.content() {
@@ -86,6 +92,12 @@ object MoreSettings : SettingsPage<MoreState>(R.string.title_settings_more, More
                 },
             )
             switch(SettingKeys.ClipboardLinks, R.string.settings_clipboard_links)
+            // There once a site's question was answered for good, which is taken back here
+            action(R.string.title_reset_site_permissions, shown = { sitePermissions.value }, onClick = {
+                AppDialogs.forgetAll(context)
+                state.sitePermissions.value = false
+                context.toastShort(R.string.toast_site_permissions_reset)
+            })
         }
         // Links to an unverified domain only open in the app once the user allows them
         group(SettingsHeader.Gap(8.dp), available = Availability.sdk(Build.VERSION_CODES.S)) {

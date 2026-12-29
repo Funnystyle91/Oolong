@@ -3,11 +3,17 @@
 package oolong.client.ui.settings.storage
 
 import android.text.format.Formatter
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.ExperimentalMaterialApi
+import androidx.compose.material.LocalTextStyle
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
@@ -43,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -77,12 +85,13 @@ import oolong.client.ui.settings.components.prefs.PrefsChevron
 import oolong.client.ui.settings.components.prefs.PrefsChoiceValue
 import oolong.client.ui.settings.components.prefs.PrefsScreen
 import oolong.client.ui.settings.components.prefs.widgets.TextPref
+import oolong.client.util.toastShort
 import oolong.core.designsystem.theme.Motion
+import oolong.core.designsystem.theme.PressFeedback
+import oolong.core.designsystem.theme.pressScale
 
 /** What may be cleared or deleted, waiting on the user's word. */
 private sealed interface Asked {
-    data object ClearCache : Asked
-
     data object ClearMessagePictures : Asked
 
     data object ClearChats : Asked
@@ -121,6 +130,20 @@ fun StoragePage(
     var asked by remember { mutableStateOf<Asked?>(null) }
     val dialog = rememberDialogState()
     AskedDialog(asked, dialog, files, messages) { cleared++ }
+    val scope = rememberCoroutineScope()
+    var clearing by remember { mutableStateOf(false) }
+
+    // Not asked first: what goes is loaded again when it is needed
+    fun clearCache() {
+        if (clearing) return
+        clearing = true
+        scope.launch {
+            AppStorage.clearCache(context)
+            cleared++
+            clearing = false
+            context.toastShort(R.string.toast_cache_cleared)
+        }
+    }
     fun ask(what: Asked) {
         asked = what
         dialog.show()
@@ -149,8 +172,9 @@ fun StoragePage(
                 header = {
                     Header(
                         title = stringResource(R.string.storage_group_cache),
-                        action = stringResource(R.string.storage_clear_cache).takeIf { now.cache > 0 },
-                        onAction = { ask(Asked.ClearCache) },
+                        action = stringResource(if (clearing) R.string.storage_clearing else R.string.storage_clear_cache),
+                        actionShown = now.cache > 0,
+                        onAction = ::clearCache,
                     )
                 },
             ) {
@@ -213,7 +237,7 @@ fun StoragePage(
                     val clearChats = stringResource(R.string.storage_clear_chats)
                     val actions = buildList {
                         if (now.messagePictures > 0) add(ContextMenuItem(Symbols.Image, clearPictures) { ask(Asked.ClearMessagePictures) })
-                        if (now.messages > 0) add(ContextMenuItem(Symbols.Delete, clearChats) { ask(Asked.ClearChats) })
+                        if (now.messages > 0) add(ContextMenuItem(Symbols.Delete, clearChats, destructive = true) { ask(Asked.ClearChats) })
                     }
                     val menu = rememberMenuTriggerState()
                     Box(modifier = if (actions.isEmpty()) Modifier else Modifier.clickMenu(items = { actions }, state = menu)) {
@@ -264,10 +288,6 @@ private fun AskedDialog(asked: Asked?, dialog: DialogState, files: AutoMaskFiles
         dialogState = dialog,
         onConfirm = {
             when (what) {
-                Asked.ClearCache -> scope.launch {
-                    AppStorage.clearCache(context)
-                    done()
-                }
                 Asked.ClearMessagePictures -> scope.launch {
                     messages.clearPictures()
                     done()
@@ -286,15 +306,15 @@ private fun AskedDialog(asked: Asked?, dialog: DialogState, files: AutoMaskFiles
         },
         confirmText = stringResource(
             when (what) {
-                Asked.ClearCache, Asked.ClearMessagePictures, Asked.ClearChats, Asked.ClearAll -> R.string.button_clear
+                Asked.ClearMessagePictures, Asked.ClearChats, Asked.ClearAll -> R.string.button_clear
                 is Asked.Download -> R.string.storage_download
                 is Asked.Delete -> R.string.storage_delete
             },
         ),
+        destructive = what !is Asked.Download,
         title = {
             Text(
                 when (what) {
-                    Asked.ClearCache -> stringResource(R.string.storage_clear_cache_confirm)
                     Asked.ClearMessagePictures -> stringResource(R.string.storage_clear_message_pictures_confirm)
                     Asked.ClearChats -> stringResource(R.string.storage_clear_chats_confirm)
                     is Asked.Download -> stringResource(R.string.storage_download_confirm, name)
@@ -306,7 +326,6 @@ private fun AskedDialog(asked: Asked?, dialog: DialogState, files: AutoMaskFiles
     ) {
         Text(
             when (what) {
-                Asked.ClearCache -> stringResource(R.string.storage_clear_cache_note)
                 Asked.ClearMessagePictures -> stringResource(R.string.storage_clear_message_pictures_note)
                 Asked.ClearChats -> stringResource(R.string.storage_clear_chats_note)
                 is Asked.Download -> {
@@ -345,10 +364,21 @@ private fun AbilityPref(files: AutoMaskFiles, ability: Ability, state: AutoMaskD
         summary = stringResource(used),
         darkenOnDisable = false,
         trailingContent = {
-            when (state) {
-                AutoMaskDownload.Ready -> Action(value, stringResource(R.string.storage_delete)) { ask(Asked.Delete(ability)) }
-                is AutoMaskDownload.Missing, is AutoMaskDownload.Failed -> Action(value, stringResource(R.string.storage_download)) { ask(Asked.Download(ability)) }
-                is AutoMaskDownload.Running -> Value(value)
+            // Each state in place of the one before; within one, only its value changes
+            Refocus(targetState = state to value, contentKey = { it.first::class }, contentAlignment = Alignment.CenterEnd) { (now, text) ->
+                when (now) {
+                    AutoMaskDownload.Ready -> Action(text, stringResource(R.string.storage_delete)) { ask(Asked.Delete(ability)) }
+                    // Agreed to before, it needn't be asked again
+                    is AutoMaskDownload.Failed -> Action(text, stringResource(R.string.button_retry)) { files.start(ability) }
+                    is AutoMaskDownload.Missing -> Action(text, stringResource(R.string.storage_download)) { ask(Asked.Download(ability)) }
+                    // Counts in place
+                    is AutoMaskDownload.Running -> Text(
+                        text = text,
+                        color = ExtendedTheme.colors.textSecondary,
+                        maxLines = 1,
+                        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+                    )
+                }
             }
         },
     )
@@ -367,15 +397,16 @@ private fun Action(value: String, action: String, onClick: () -> Unit) {
         Value(value)
         Spacer(modifier = Modifier.width(12.dp))
         val accent = ExtendedTheme.colors.accent
+        val press = remember { MutableInteractionSource() }
         Text(
             text = action,
             color = accent,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier
-                .clip(CircleShape)
-                .background(accent.copy(alpha = 0.12f))
-                .clickable(onClick = onClick)
+                .pressScale(press)
+                .background(accent.copy(alpha = 0.12f), CircleShape)
+                .clickable(interactionSource = press, indication = PressFeedback.overlay(CircleShape), onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 4.dp),
         )
     }
@@ -387,9 +418,9 @@ private fun Value(text: String) {
     Refocus(targetState = text, contentAlignment = Alignment.CenterEnd) { Text(it, color = ExtendedTheme.colors.textSecondary, maxLines = 1) }
 }
 
-/** A group's title, as other groups', with a note under it or an action at its end. */
+/** A group's title, as other groups', with a note under it or an action at its end, which leaves its place empty while not [actionShown]. */
 @Composable
-private fun Header(title: String, note: String? = null, action: String? = null, onAction: () -> Unit = {}) {
+private fun Header(title: String, note: String? = null, action: String? = null, actionShown: Boolean = true, onAction: () -> Unit = {}) {
     Row(modifier = Modifier.fillMaxWidth().padding(start = 32.dp, end = 16.dp, top = 16.dp, bottom = if (action != null) 0.dp else 8.dp)) {
         // The action's text on the title's line
         Column(modifier = Modifier.weight(1f).alignByBaseline()) {
@@ -397,6 +428,8 @@ private fun Header(title: String, note: String? = null, action: String? = null, 
             if (note != null) Text(note, color = ExtendedTheme.colors.textSecondary, fontSize = 13.sp, lineHeight = 18.sp)
         }
         if (action != null) {
+            val press = remember { MutableInteractionSource() }
+            val shown = animateFloatAsState(if (actionShown) 1f else 0f, if (actionShown) Motion.fadeIn() else Motion.fadeOut(), label = "headerAction")
             Text(
                 action,
                 color = ExtendedTheme.colors.accent,
@@ -404,8 +437,10 @@ private fun Header(title: String, note: String? = null, action: String? = null, 
                 lineHeight = 18.sp,
                 modifier = Modifier
                     .alignByBaseline()
-                    .clip(CircleShape)
-                    .clickable(onClick = onAction)
+                    .then(if (actionShown) Modifier else Modifier.clearAndSetSemantics {})
+                    .graphicsLayer { alpha = shown.value }
+                    .pressScale(press)
+                    .clickable(interactionSource = press, indication = PressFeedback.overlay(CircleShape), enabled = actionShown, onClick = onAction)
                     // Its text ends in line with the sizes below; the rest is room to press
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             )
@@ -424,7 +459,6 @@ private fun Summary(use: StorageUse) {
         R.string.storage_app to (use.app to accent.copy(alpha = 0.28f)),
         R.string.storage_records to (use.records to ExtendedTheme.colors.textSecondary.copy(alpha = 0.3f)),
     )
-    val parts = all.filter { it.second.first > 0 }
     val total = all.sumOf { it.second.first }.coerceAtLeast(1)
     // Each part's share of the bar moves to its new size, as after clearing, rather than jumping
     val shares = all.map { (name, part) ->
@@ -452,12 +486,19 @@ private fun Summary(use: StorageUse) {
             }
         }
         Spacer(modifier = Modifier.height(10.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            parts.forEach { (name, part) ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(part.second))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(name), color = ExtendedTheme.colors.textSecondary, fontSize = 12.sp)
+        FlowRow(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            all.forEach { (name, part) ->
+                // One cleared goes with its part of the bar
+                AnimatedVisibility(
+                    visible = part.first > 0,
+                    enter = fadeIn(Motion.fadeIn()) + expandHorizontally(Motion.settle()),
+                    exit = fadeOut(Motion.fadeOut()) + shrinkHorizontally(Motion.dismiss()),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 14.dp)) {
+                        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(part.second))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(name), color = ExtendedTheme.colors.textSecondary, fontSize = 12.sp, maxLines = 1)
+                    }
                 }
             }
         }

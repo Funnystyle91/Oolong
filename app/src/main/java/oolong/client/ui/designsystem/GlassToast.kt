@@ -71,13 +71,18 @@ fun GlassToast(
     // showing, a detail coming or going opens or closes in place
     var shownText by remember { mutableStateOf(text) }
     var shownDetail by remember { mutableStateOf(detail) }
+    var shownAction by remember { mutableStateOf(action) }
     if (visible) {
         shownText = text
         shownDetail = detail
+        shownAction = action
     }
     val detailed = shownDetail != null
-    val shape = if (detailed) DetailedToastShape else ToastShape
-    val inset by animateDpAsState(if (detailed) Spacing.sm else 0.dp, Motion.settle(), label = "toastInset")
+    // A message too long for one line takes a second, and with it the card's corners
+    var wrapped by remember { mutableStateOf(false) }
+    val card = detailed || wrapped
+    val shape = if (card) DetailedToastShape else ToastShape
+    val inset by animateDpAsState(if (card) Spacing.sm else 0.dp, Motion.settle(), label = "toastInset")
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -102,8 +107,9 @@ fun GlassToast(
                     style = TextStyles.label,
                     fontWeight = if (detailed) FontWeight.Bold else null,
                     color = colors.text,
-                    maxLines = 1,
+                    maxLines = MaxTextLines,
                     overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { layout -> wrapped = layout.lineCount > 1 },
                 )
             }
             Reveal(shownDetail) { detail ->
@@ -119,14 +125,15 @@ fun GlassToast(
         }
         // Clear of the text, and tinted as it is coloured: a grey ground under accent text read as
         // two controls in one
-        if (action != null) {
-            Spacer(modifier = Modifier.width(Spacing.md))
-            SecondaryButton(onClick = onAction, color = colors.accent) {
-                Text(text = action, style = TextStyles.label)
+        Refocus(targetState = shownAction, contentAlignment = Alignment.CenterEnd) { label ->
+            if (label != null) {
+                SecondaryButton(onClick = onAction, color = colors.accent, modifier = Modifier.padding(start = Spacing.md)) {
+                    Text(text = label, style = TextStyles.label)
+                }
+            } else {
+                // A message alone sits evenly in its capsule
+                Spacer(modifier = Modifier.width(Spacing.lg - Spacing.xxs))
             }
-        } else {
-            // A message alone sits evenly in its capsule
-            Spacer(modifier = Modifier.width(Spacing.lg - Spacing.xxs))
         }
     }
 }
@@ -135,6 +142,7 @@ private val ToastShape = SmoothCornerShape.Capsule
 
 /** With a detail the toast is a few lines tall: rounded as the menus are, rather than a capsule. */
 private val DetailedToastShape = SmoothCornerShape(Radius.lg)
+private const val MaxTextLines = 3
 private val ToastBlur = 8.dp
 private val ToastRise = 12.dp
 private const val ToastScale = 0.9f

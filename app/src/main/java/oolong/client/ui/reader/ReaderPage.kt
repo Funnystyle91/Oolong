@@ -106,9 +106,12 @@ fun ReaderPage(
         onBack = navigator::navigateUp,
         onLoadMore = viewModel::loadMore,
         onRetry = viewModel::retry,
-        onOpenSubPosts = { postId ->
-            thread?.let {
-                navigator.navigate(SubPostsSheetKey(threadId = it.id, forumId = it.forum.id, postId = postId, atReplies = true))
+        // The saved copy is of the floors alone
+        onOpenSubPosts = if (key.offline) null else {
+            { postId ->
+                thread?.let {
+                    navigator.navigate(SubPostsSheetKey(threadId = it.id, forumId = it.forum.id, postId = postId, atReplies = true))
+                }
             }
         },
         onReadUpTo = viewModel::onReadUpTo,

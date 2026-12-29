@@ -1,5 +1,6 @@
 package oolong.client.ui.search
 
+import oolong.client.model.SearchOrder
 import oolong.client.testing.LegacyAppRule
 import oolong.client.testing.captureScreenshot
 import oolong.client.ui.search.forum.SearchForumList
@@ -34,6 +35,7 @@ class SearchScreenshotTest {
             SearchThreadResults(
                 list = SearchPreviewData.threads,
                 keyword = "测试",
+                order = SearchOrder.Newest,
                 onRefresh = {},
                 onLoadMore = {},
                 onOpen = {},

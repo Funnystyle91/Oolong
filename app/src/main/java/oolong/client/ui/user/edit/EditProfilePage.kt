@@ -1,6 +1,9 @@
 package oolong.client.ui.user.edit
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -56,11 +59,13 @@ import oolong.client.ui.designsystem.ActionItem
 import oolong.client.ui.designsystem.Avatar
 import oolong.client.ui.designsystem.BackNavigationIcon
 import oolong.client.ui.designsystem.BaseTextField
+import oolong.client.ui.designsystem.ConfirmDialog
 import oolong.client.ui.designsystem.ContentSwap
 import oolong.client.ui.designsystem.CounterTextField
 import oolong.client.ui.designsystem.Dialog
 import oolong.client.ui.designsystem.DialogNegativeButton
 import oolong.client.ui.designsystem.IconButton
+import oolong.client.ui.designsystem.MyBackHandler
 import oolong.client.ui.designsystem.Refocus
 import oolong.client.ui.designsystem.Toolbar
 import oolong.client.ui.designsystem.WavyLoader
@@ -76,6 +81,7 @@ import oolong.client.ui.editor.LocalImageEditor
 import oolong.client.util.StringUtil
 import oolong.client.util.toastShort
 import oolong.core.designsystem.theme.Corners
+import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.PressFeedback
 import java.io.File
 
@@ -141,13 +147,24 @@ fun EditProfileScreen(
     onReload: () -> Unit = {},
 ) {
     val profile = state.profile
+    // Edits are not lost to a stray back
+    val discardDialog = rememberDialogState()
+    ConfirmDialog(
+        dialogState = discardDialog,
+        onConfirm = onBack,
+        confirmText = stringResource(id = R.string.editor_discard),
+        destructive = true,
+        title = { Text(text = stringResource(id = R.string.editor_discard_title)) },
+    )
+    val leave = { if (state.changed) discardDialog.show() else onBack() }
+    MyBackHandler(enabled = state.changed && !state.saving, onBack = leave)
     Scaffold(
         topBar = {
             Toolbar(
                 title = stringResource(id = R.string.title_activity_edit_profile),
-                navigationIcon = { BackNavigationIcon { onBack() } },
+                navigationIcon = { BackNavigationIcon { leave() } },
                 actions = {
-                    if (profile != null) {
+                    AnimatedVisibility(visible = profile != null, enter = fadeIn(Motion.fadeIn()), exit = fadeOut(Motion.fadeOut())) {
                         // Saving, the button turns into the wait for the server
                         Refocus(targetState = state.saving) { saving ->
                             if (saving) {
@@ -156,6 +173,7 @@ fun EditProfileScreen(
                                 ActionItem(
                                     icon = ImageVector.vectorResource(id = R.drawable.ic_round_save_24),
                                     contentDescription = stringResource(id = R.string.button_save_profile),
+                                    enabled = state.canSave,
                                     onClick = onSave,
                                 )
                             }
@@ -265,6 +283,7 @@ fun EditProfileCard(
                     modifier = Modifier
                         .background(color = Color(0x77000000))
                         .fillMaxSize(),
+                    enabled = !uploading && !loading,
                     onClick = {
                         onUploadPortrait?.invoke()
                     }
@@ -381,17 +400,18 @@ fun EditProfileCard(
                         ) { onModifySex?.invoke() }
                         .placeholder(visible = loading)
                 ) {
-                    Text(
-                        text = stringResource(
-                            id = when (sex) {
-                                1 -> R.string.profile_sex_male
-                                2 -> R.string.profile_sex_female
-                                else -> R.string.profile_sex_unset
-                            }
-                        ),
-                        color = ExtendedTheme.colors.text,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Refocus(targetState = sex, contentAlignment = Alignment.CenterStart, modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(
+                                id = when (it) {
+                                    1 -> R.string.profile_sex_male
+                                    2 -> R.string.profile_sex_female
+                                    else -> R.string.profile_sex_unset
+                                }
+                            ),
+                            color = ExtendedTheme.colors.text,
+                        )
+                    }
                     Icon(
                         imageVector = ImageVector.vectorResource(id = R.drawable.ic_round_chevron_right),
                         contentDescription = null,

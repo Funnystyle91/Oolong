@@ -100,6 +100,7 @@ fun Switch(
     // The track shows the state, not where the knob is dragged to
     val trackOn by animateFloatAsState(if (checked) 1f else 0f, Motion.snap(), label = "track")
     val track = lerp(offTrack, colors.emphasis, trackOn)
+    val shownAlpha by animateFloatAsState(if (enabled) 1f else DisabledAlpha, Motion.settle(Motion.ProgressThreshold), label = "enabled")
     val glassState = rememberHazeState()
     val glassAvailable = isGlassAvailable()
 
@@ -125,8 +126,10 @@ fun Switch(
                                 reach = knob.targetValue
                                 dragging = true
                             },
-                            onDragStopped = {
-                                val on = knob.targetValue >= 0.5f
+                            onDragStopped = { velocity ->
+                                // Thrown, it goes to the side it was headed for
+                                val speed = (if (rtl) -velocity else velocity) / travelPx
+                                val on = reach + speed * ThrowLookAhead >= 0.5f
                                 dragging = false
                                 knob.moveTo(if (on) 1f else 0f)
                                 if (on != checked) change(on)
@@ -137,7 +140,7 @@ fun Switch(
                 }
             )
             .size(TrackWidth, TrackHeight)
-            .graphicsLayer { alpha = if (enabled) 1f else DisabledAlpha },
+            .graphicsLayer { alpha = shownAlpha },
         contentAlignment = Alignment.CenterStart,
     ) {
         // Swells a little apart on each axis, so it wobbles, and is drawn out along the way it
@@ -198,3 +201,6 @@ private val KnobAmbient = Color.Black.copy(alpha = 0.12f)
 private val KnobSpot = Color.Black.copy(alpha = 0.24f)
 
 private const val DisabledAlpha = 0.38f
+
+/** How far ahead, in seconds of its speed, a thrown knob is taken to land. */
+private const val ThrowLookAhead = 0.1f

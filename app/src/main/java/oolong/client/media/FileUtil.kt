@@ -197,7 +197,10 @@ object FileUtil {
         downloadManager.enqueue(request)
     }
 
-    /** Downloads [url] as [fileName] with the system's downloads, sending [headers] such as the cookies of the page it came from. */
+    /**
+     * Downloads [url] as [fileName] with the system's downloads, sending [headers] such as the cookies of the page it
+     * came from. [onStarted] runs once it is under way, which may be after a permission is asked for.
+     */
     fun downloadBySystem(
         context: Context,
         fileType: Int,
@@ -205,9 +208,11 @@ object FileUtil {
         fileName: String,
         headers: Map<String, String> = emptyMap(),
         mimeType: String? = null,
+        onStarted: () -> Unit = {},
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             downloadBySystemWithPermission(context, fileType, url, fileName, headers, mimeType)
+            onStarted()
             return
         }
         askPermission(
@@ -221,6 +226,7 @@ object FileUtil {
             )
         ) {
             downloadBySystemWithPermission(context, fileType, url, fileName, headers, mimeType)
+            onStarted()
             null
         }
     }

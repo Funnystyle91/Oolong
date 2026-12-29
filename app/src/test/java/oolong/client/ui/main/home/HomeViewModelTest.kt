@@ -117,7 +117,7 @@ class HomeViewModelTest {
 
         coVerify { repository.reloadFollowedForums("99") }
         assertFalse(viewModel.state.value.refreshing)
-        assertEquals(listOf(R.string.toast_load_failed), shown)
+        assertEquals(listOf(R.string.toast_refresh_failed), shown)
     }
 
     @Test

@@ -41,6 +41,10 @@ class PanelDock internal constructor() {
     var panelHeight by mutableStateOf(1)
         internal set
 
+    /** How far under the tools the panel's top is: past the navigation bar, where they stop, it goes on down. */
+    var panelDrop by mutableStateOf(0)
+        internal set
+
     /** The panel's opacity: it fades as a keyboard asked for in its place arrives under it. */
     var panelAlpha by mutableStateOf(1f)
         internal set
@@ -93,7 +97,7 @@ fun rememberPanelDock(panelShown: Boolean, keyboardAsked: Boolean): PanelDock {
             if (rising) {
                 lowered.snapTo(imeHeight.toFloat())
                 rising = false
-                lowered.animateTo(0f, Motion.page())
+                lowered.animateTo(0f, Motion.page(1f))
             } else {
                 lowered.snapTo(0f)
             }
@@ -105,7 +109,7 @@ fun rememberPanelDock(panelShown: Boolean, keyboardAsked: Boolean): PanelDock {
                 leaving = true
                 holding = false
                 try {
-                    if (!reduceMotion) lowered.animateTo(imeHeight.toFloat(), Motion.dismiss())
+                    if (!reduceMotion) lowered.animateTo(imeHeight.toFloat(), Motion.dismiss(1f))
                 } finally {
                     leaving = false
                     lowered.snapTo(0f)
@@ -117,12 +121,10 @@ fun rememberPanelDock(panelShown: Boolean, keyboardAsked: Boolean): PanelDock {
     val up = panelShown || holding || leaving
     dock.panelUp = up
     dock.panelHeight = imeHeight
-    dock.top = if (up) {
-        val below = if (rising) imeHeight.toFloat() else lowered.value
-        maxOf((imeHeight - below).roundToInt(), imeBottom, navBottom)
-    } else {
-        maxOf(imeBottom, navBottom)
-    }
+    val below = if (rising) imeHeight.toFloat() else lowered.value
+    val panelTop = if (up) maxOf((imeHeight - below).roundToInt(), imeBottom) else imeBottom
+    dock.top = maxOf(panelTop, navBottom)
+    dock.panelDrop = dock.top - panelTop
     val fadeSpan = with(density) { PanelFadeSpan.toPx() }
     dock.panelAlpha = if (!panelShown && imeTarget > 0) {
         (1f - (imeBottom - (imeTarget - fadeSpan)) / fadeSpan).coerceIn(0f, 1f)

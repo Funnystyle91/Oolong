@@ -78,6 +78,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import oolong.client.R
 import oolong.client.SPLASH_ICON_MILLIS
@@ -101,6 +102,7 @@ import oolong.client.ui.settings.about.LensRadius
 import oolong.client.util.findActivity
 import oolong.client.util.toastShort
 import oolong.core.designsystem.theme.LocalReduceMotion
+import oolong.core.designsystem.theme.Motion
 import oolong.core.designsystem.theme.TextStyles
 import kotlin.math.PI
 import kotlin.math.roundToInt
@@ -125,7 +127,7 @@ private enum class Stage {
  * page, which is already there under it.
  */
 @Composable
-fun LandingHost() {
+fun LandingHost(onShowing: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     var stage by rememberSaveable {
         mutableStateOf(
@@ -136,6 +138,7 @@ fun LandingHost() {
             }
         )
     }
+    LaunchedEffect(stage) { onShowing(stage != Stage.Gone) }
     if (stage == Stage.Gone) return
     Landing(stage = stage, onStage = { stage = it })
 }
@@ -148,6 +151,8 @@ private fun Landing(stage: Stage, onStage: (Stage) -> Unit) {
     val dark = ExtendedTheme.colors.isNightMode
     val paper = painterResource(R.drawable.ic_mark_paper)
     val state = remember { LandingState() }
+    // The stage the words and buttons are of, which follows once those of the one before have gone
+    var shown by remember { mutableStateOf(stage) }
 
     var source by remember { mutableStateOf(LegacyImport.source(context)) }
     // Back from the system's uninstall screen, the old app may be gone
@@ -156,7 +161,7 @@ private fun Landing(stage: Stage, onStage: (Stage) -> Unit) {
         onPauseOrDispose {}
     }
 
-    // Usage statistics are asked on the welcome only; after an import the update's own question comes later.
+    // Usage statistics are asked on the welcome only; an import keeps the answer.
     // Checked to start with: they carry nothing that tells devices apart, and can be turned off here or in settings
     var usageStats by rememberSaveable { mutableStateOf(true) }
     val usageStatsDialog = rememberDialogState()
@@ -165,10 +170,12 @@ private fun Landing(stage: Stage, onStage: (Stage) -> Unit) {
     fun leave(then: () -> Unit = {}) {
         if (state.leaving) return
         state.leaving = true
-        if (stage == Stage.Welcome) {
-            Settings.of(context)[SettingKeys.UsageStats] = usageStats
+        // After an import it is what was chosen before it
+        val send = if (stage == Stage.Welcome) usageStats else LegacyImport.takeUsageStats(context)
+        if (send != null) {
+            Settings.of(context)[SettingKeys.UsageStats] = send
             Settings.of(context)[SettingKeys.UsageStatsAsked] = true
-            if (usageStats) UsageStats.sendSoon(context)
+            if (send) UsageStats.sendSoon(context)
         }
         then()
         scope.launch {
@@ -182,13 +189,15 @@ private fun Landing(stage: Stage, onStage: (Stage) -> Unit) {
         if (uri == null) return@rememberLauncherForActivityResult
         onStage(Stage.Importing)
         scope.launch {
-            val ok = state.import { LegacyImport.receive(context, uri) }
+            val ok = state.import(onCleared = { shown = Stage.Importing }) { LegacyImport.receive(context, uri) }
             val activity = context.findActivity()
             if (ok && activity != null) {
+                LegacyImport.keepUsageStats(context, usageStats)
                 LegacyImport.restart(activity)
             } else {
                 context.toastShort(R.string.toast_import_legacy_failed)
                 onStage(Stage.Welcome)
+                shown = Stage.Welcome
                 state.enter(this, waitForSplash = false, quick = true)
             }
         }
@@ -252,7 +261,7 @@ private fun Landing(stage: Stage, onStage: (Stage) -> Unit) {
                 }
                 // At least as tall as the name and the line under it, so the mark stays put between stages
                 Box(Modifier.heightIn(min = TextsHeight).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                    when (stage) {
+                    when (shown) {
                         Stage.Importing -> Text(
                             text = stringResource(R.string.landing_importing),
                             modifier = Modifier.padding(top = 40.dp).condense({ state.progress.value }, blur = 6.dp, rise = 4.dp),
@@ -261,14 +270,14 @@ private fun Landing(stage: Stage, onStage: (Stage) -> Unit) {
 
                         else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = stringResource(if (stage == Stage.Done) R.string.landing_imported else R.string.app_name),
+                                text = stringResource(if (shown == Stage.Done) R.string.landing_imported else R.string.app_name),
                                 modifier = Modifier
                                     .padding(top = 32.dp)
                                     .condense({ state.name.value }, blur = 16.dp, rise = 8.dp, fadeFaster = 1.15f),
-                                style = if (stage == Stage.Done) DoneTitle.copy(color = text) else Name.copy(color = text),
+                                style = if (shown == Stage.Done) DoneTitle.copy(color = text) else Name.copy(color = text),
                             )
                             Text(
-                                text = stringResource(if (stage == Stage.Done) R.string.landing_imported_body else R.string.landing_slogan),
+                                text = stringResource(if (shown == Stage.Done) R.string.landing_imported_body else R.string.landing_slogan),
                                 modifier = Modifier
                                     .padding(top = 8.dp)
                                     .condense({ state.tag.value }, blur = 8.dp, rise = 6.dp),
@@ -287,7 +296,7 @@ private fun Landing(stage: Stage, onStage: (Stage) -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     val legacy = source == LegacyImport.Source.Ready
-                    when (stage) {
+                    when (shown) {
                         Stage.Welcome -> {
                             if (source != LegacyImport.Source.None) {
                                 Text(
@@ -302,8 +311,8 @@ private fun Landing(stage: Stage, onStage: (Stage) -> Unit) {
                                 onView = { usageStatsDialog.show() },
                             )
                             if (legacy) {
-                                Action(stringResource(R.string.landing_import), primary = true) { export.launch(Unit) }
-                                Action(stringResource(R.string.landing_skip_import), primary = false) { leave() }
+                                Action(stringResource(R.string.landing_import), primary = true) { if (stage == Stage.Welcome) export.launch(Unit) }
+                                Action(stringResource(R.string.landing_skip_import), primary = false) { if (stage == Stage.Welcome) leave() }
                             } else {
                                 Action(stringResource(R.string.title_login), primary = true) { leave { navigator.navigate(LoginKey) } }
                                 Action(stringResource(R.string.landing_skip_login), primary = false) { leave() }
@@ -505,15 +514,14 @@ private class LandingState {
     }
 
     /**
-     * The words and buttons go, the glass fills while [work] runs, for long enough to be seen
-     * whatever its speed; returns what [work] did.
+     * The words and buttons go, telling [onCleared] once they have, and the glass fills while
+     * [work] runs, for long enough to be seen whatever its speed; returns what [work] did.
      */
-    suspend fun import(work: suspend () -> Boolean): Boolean = coroutineScope {
-        launch { actions.animateTo(0f, Leave) }
-        launch { tag.animateTo(0f, Leave) }
-        launch { name.animateTo(0f, Leave) }
+    suspend fun import(onCleared: () -> Unit, work: suspend () -> Boolean): Boolean = coroutineScope {
+        val leaving = listOf(actions, tag, name).map { launch { it.animateTo(0f, Leave) } }
         launch {
-            delay(300)
+            leaving.joinAll()
+            onCleared()
             progress.animateTo(1f, Rise)
         }
         val result = async { runCatching { work() }.getOrDefault(false) }
@@ -529,16 +537,16 @@ private class LandingState {
 }
 
 /** Critically damped, as slow as [response] seconds: seen once, the page takes its time. */
-private fun <T> slow(response: Float): AnimationSpec<T> {
+private fun slow(response: Float): AnimationSpec<Float> {
     val omega = 2 * PI.toFloat() / response
-    return spring(dampingRatio = 1f, stiffness = omega * omega)
+    return spring(dampingRatio = 1f, stiffness = omega * omega, visibilityThreshold = Motion.ProgressThreshold)
 }
 
-private val Spread = spring<Float>(dampingRatio = 1f, stiffness = 1.21f)
-private val Emerge = slow<Float>(1.5f)
-private val Drift = slow<Float>(1.9f)
-private val Rise = slow<Float>(1.2f)
-private val Leave = slow<Float>(.6f)
+private val Spread = spring(dampingRatio = 1f, stiffness = 1.21f, visibilityThreshold = Motion.ProgressThreshold)
+private val Emerge = slow(1.5f)
+private val Drift = slow(1.9f)
+private val Rise = slow(1.2f)
+private val Leave = slow(.6f)
 
 /** When the paper, lens, name, words and buttons start, in milliseconds. */
 private val Steps = longArrayOf(350, 650, 1150, 1750, 2150)
