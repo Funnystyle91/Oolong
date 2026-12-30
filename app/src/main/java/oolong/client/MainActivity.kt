@@ -385,9 +385,6 @@ open class MainActivity : AppCompatActivity() {
                 CompositionLocalProvider(LocalPageShortcuts provides pageShortcuts) { Content() }
             }
         }
-        // 荣耀 AI 随心握：对齐 c001apk 的布局监听兜底，首帧后重读 currentState，
-        // 兜住早于 Compose 订阅到达的系统补推握姿
-        window.decorView.post { gripState.value = GripStateHolder.currentState }
         // The condition is only checked when a frame is drawn
         window.decorView.postDelayed(
             { window.decorView.invalidate() },
@@ -496,8 +493,6 @@ open class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         GripStateHolder.register(this)
-        // 对齐 c001apk 的 onResume post 贴位：注册后再重读一次当前握姿
-        window.decorView.post { gripState.value = GripStateHolder.currentState }
     }
 
     override fun onPause() {
