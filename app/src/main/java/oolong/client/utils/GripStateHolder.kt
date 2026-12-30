@@ -29,6 +29,7 @@ object GripStateHolder {
     private val observers = LinkedHashSet<(Int) -> Unit>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var smartGripListener: com.hihonor.smartgripkit.SmartGripEventListener? = null
+
     @Volatile
     private var registered = false
 
