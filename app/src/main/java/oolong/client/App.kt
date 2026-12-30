@@ -41,6 +41,7 @@ import oolong.client.ui.appwidget.WidgetUpdates
 import oolong.client.ui.designsystem.VoicePlayback
 import oolong.client.ui.designsystem.theme.ThemeUtil
 import oolong.client.util.packageInfo
+import oolong.client.utils.GripStateHolder
 import javax.inject.Inject
 import androidx.work.Configuration as WorkConfiguration
 
@@ -72,6 +73,10 @@ class App : Application(), SingletonImageLoader.Factory, WorkConfiguration.Provi
     override fun onCreate() {
         INSTANCE = this
         super.onCreate()
+        // 荣耀 AI 随心握：进程级注册一次并常驻，避免随 Activity onResume/onPause 反复增删
+        // 系统 listener（与官方输入法常驻服务的生命周期一致）
+        GripStateHolder.firstInit(this)
+        GripStateHolder.register(this)
         LegacyImport.settle(this)
         if (BuildConfig.DEBUG) RequestRecorder.attach(this)
         // A crash while composing carries where in the UI it happened: by group key in release

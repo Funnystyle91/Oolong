@@ -373,8 +373,7 @@ open class MainActivity : AppCompatActivity() {
         val iconDone = Process.getStartUptimeMillis() + SPLASH_ICON_MILLIS
         installSplashScreen().setKeepOnScreenCondition { SystemClock.uptimeMillis() < iconDone }
         super.onCreate(savedInstanceState)
-        // 荣耀 AI 随心握：查询设备支持状态并构建官方监听器（仅一次），注册观察者桥接给 Compose
-        GripStateHolder.firstInit(this)
+        // 荣耀 AI 随心握：官方监听器已在 App.onCreate 进程级注册，这里只把状态桥接给 Compose
         GripStateHolder.addObserver(gripObserver)
         // Formatting that reads the default locale, such as counts, follows the app's language,
         // which before Android 13 only reaches the activity's configuration
@@ -385,6 +384,9 @@ open class MainActivity : AppCompatActivity() {
                 CompositionLocalProvider(LocalPageShortcuts provides pageShortcuts) { Content() }
             }
         }
+        // 荣耀 AI 随心握：对齐 c001apk 的布局监听兜底，首帧后重读 currentState，
+        // 兜住早于 Compose 订阅到达的系统补推握姿
+        window.decorView.post { gripState.value = GripStateHolder.currentState }
         // The condition is only checked when a frame is drawn
         window.decorView.postDelayed(
             { window.decorView.invalidate() },
@@ -488,16 +490,10 @@ open class MainActivity : AppCompatActivity() {
         if (hasFocus && !alone) ClipBoardLinkDetector.check(this, lifecycleScope)
     }
 
-    // 荣耀 AI 随心握：跟随生命周期注册/解注册官方监听器
-    // （onResume 注册可补推当前握持状态，解决首开/切回前台不跟手）
     override fun onResume() {
         super.onResume()
-        GripStateHolder.register(this)
-    }
-
-    override fun onPause() {
-        super.onPause()
-        GripStateHolder.unregister(this)
+        // 进程级常驻监听，不随生命周期增删；回到前台重读一次当前握姿
+        window.decorView.post { gripState.value = GripStateHolder.currentState }
     }
 
     override fun onDestroy() {
