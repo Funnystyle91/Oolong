@@ -18,6 +18,7 @@ import android.view.KeyEvent
 import android.view.KeyboardShortcutGroup
 import android.view.KeyboardShortcutInfo
 import android.view.Menu
+import android.view.ViewTreeObserver
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.addCallback
 import androidx.activity.compose.setContent
@@ -201,6 +202,9 @@ open class MainActivity : AppCompatActivity() {
     // 荣耀 AI 随心握：把官方握持状态桥接到 Compose（snapshot state，变化即触发重组）
     private val gripState = mutableStateOf(GripStateHolder.GRIP_UNKNOWN)
     private val gripObserver: (Int) -> Unit = { gripState.value = it }
+    private val gripLayoutListener = ViewTreeObserver.OnGlobalLayoutListener {
+        gripState.value = GripStateHolder.currentState
+    }
 
     private val notificationCountFlow: MutableSharedFlow<Int> =
         MutableSharedFlow(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -388,6 +392,7 @@ open class MainActivity : AppCompatActivity() {
         // 荣耀 AI 随心握：对齐 c001apk 的布局监听兜底，首帧后重读 currentState，
         // 兜住早于 Compose 订阅到达的系统补推握姿
         window.decorView.post { gripState.value = GripStateHolder.currentState }
+        window.decorView.viewTreeObserver.addOnGlobalLayoutListener(gripLayoutListener)
         // The condition is only checked when a frame is drawn
         window.decorView.postDelayed(
             { window.decorView.invalidate() },
@@ -506,6 +511,7 @@ open class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        window.decorView.viewTreeObserver.removeOnGlobalLayoutListener(gripLayoutListener)
         GripStateHolder.removeObserver(gripObserver)
         super.onDestroy()
     }
