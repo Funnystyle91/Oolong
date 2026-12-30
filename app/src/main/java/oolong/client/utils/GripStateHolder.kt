@@ -11,11 +11,10 @@ import com.hihonor.smartgripkit.SmartGripEventManager
  *
  * 状态值：GRIP_UNKNOWN=0 / GRIP_LEFT=1 / GRIP_RIGHT=2，为唯一真源，Compose 侧只读取它贴底栏/侧栏。
  *
- * 严格遵循荣耀官方「握持检测能力」生命周期建议：
- *   - firstInit  （Activity.onCreate）：仅查询设备支持状态并构建官方监听器，不注册。
- *   - register   （Activity.onResume）：重新注册官方监听器。官方把注册时机放在 onResume，
- *     意味着每次（重新）注册系统可能补推一次「当前握持状态」——这是首开/切回前台跟手的关键
- *     （荣耀 SmartGrip 只在握持「变化」时回调，无查询当前状态接口，靠重注册补推）。
+ * 对齐官方输入法（ImeService）的接入方式，同时保持 Activity 生命周期注册/解注册语义：
+ *   - firstInit  （Activity.onCreate）：仅构建官方监听器。
+ *   - register   （Activity.onCreate / onResume）：每次重新查询支持状态（官方输入法的
+ *     isSupportedDevice），支持时注册；不因首启时权限或系统握持服务尚未就绪而永久放弃。
  *   - unregister （Activity.onPause）：解注册官方监听器。
  */
 object GripStateHolder {
@@ -30,25 +29,12 @@ object GripStateHolder {
     private val observers = LinkedHashSet<(Int) -> Unit>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var smartGripListener: com.hihonor.smartgripkit.SmartGripEventListener? = null
-    private var initialized = false
-    private var supported = false
+    @Volatile
+    private var registered = false
 
-    /** 进程内首次调用（MainActivity.onCreate）：查询设备支持状态并构建官方监听器。不在此注册。 */
+    /** 进程内首次调用（MainActivity.onCreate）：构建官方监听器，不在此查询支持状态或注册。 */
     fun firstInit(context: Context) {
-        if (initialized) return
-        initialized = true
-        val app = context.applicationContext
-        val support = try {
-            SmartGripEventManager.getSmartGripSupportState(app)
-        } catch (t: Throwable) {
-            Log.i(TAG, "SmartGrip unavailable: ${t.javaClass.simpleName}")
-            return
-        }
-        if (support != SmartGripEventManager.SMART_GRIP_SUPPORT) {
-            Log.i(TAG, "SmartGrip off, supportState=$support")
-            return
-        }
-        supported = true
+        if (smartGripListener != null) return
         smartGripListener = object : com.hihonor.smartgripkit.SmartGripEventListener() {
             override fun onSmartGripEventChanged(state: Int) {
                 val mapped = when (state) {
@@ -60,29 +46,48 @@ object GripStateHolder {
                 Log.i(TAG, "smartgrip state=$mapped")
             }
         }
-        Log.i(TAG, "SmartGrip supported, listener built")
+        Log.i(TAG, "SmartGrip listener built")
+    }
+
+    /** 对齐官方输入法 isSupportedDevice()：每次注册前重新查询，不把首启状态一次性锁死。 */
+    private fun isSupportedDevice(context: Context): Boolean {
+        val support = try {
+            SmartGripEventManager.getSmartGripSupportState(context.applicationContext)
+        } catch (t: Throwable) {
+            Log.i(TAG, "SmartGrip unavailable: ${t.javaClass.simpleName}")
+            return false
+        }
+        if (support != SmartGripEventManager.SMART_GRIP_SUPPORT) {
+            Log.i(TAG, "SmartGrip off, supportState=$support")
+            return false
+        }
+        return true
     }
 
     /**
-     * 跟随 Activity 生命周期（onResume 调）：重新注册官方监听器。
-     * 官方建议的注册时机——每次重新注册系统可能补推一次当前握持状态，解决首开/切回前台不跟手。
+     * 跟随 Activity 生命周期（onCreate / onResume 调）：支持时注册官方监听器。
+     * 返回是否注册成功，供调用方在权限或系统服务延迟就绪时稍后重试。
      */
-    fun register(context: Context) {
-        if (!supported) return
+    fun register(context: Context): Boolean {
+        val listener = smartGripListener ?: return false
+        if (!isSupportedDevice(context)) return false
         val ok = try {
             SmartGripEventManager.registerSmartGripMotionListener(
-                context.applicationContext, smartGripListener
+                context.applicationContext, listener
             )
         } catch (t: Throwable) {
             Log.e(TAG, "registerSmartGripMotionListener failed", t)
             false
         }
+        registered = ok
         Log.i(TAG, "SmartGrip registered=$ok")
+        return ok
     }
 
     /** 跟随 Activity 生命周期（onPause 调）：解注册官方监听器。 */
     fun unregister(context: Context) {
-        if (!supported) return
+        if (!registered) return
+        registered = false
         try {
             SmartGripEventManager.unregisterSmartGripMotionListener(
                 context.applicationContext, smartGripListener
