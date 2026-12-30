@@ -11,17 +11,23 @@ import com.hihonor.smartgripkit.SmartGripEventManager
  *
  * 状态值：GRIP_UNKNOWN=0 / GRIP_LEFT=1 / GRIP_RIGHT=2，为唯一真源，Compose 侧只读取它贴底栏/侧栏。
  *
- * 严格遵循荣耀官方「握持检测能力」生命周期建议：
- *   - firstInit  （Activity.onCreate）：仅查询设备支持状态并构建官方监听器，不注册。
- *   - register   （Activity.onResume）：重新注册官方监听器。官方把注册时机放在 onResume，
- *     意味着每次（重新）注册系统可能补推一次「当前握持状态」——这是首开/切回前台跟手的关键
- *     （荣耀 SmartGrip 只在握持「变化」时回调，无查询当前状态接口，靠重注册补推）。
- *   - unregister （Activity.onPause）：解注册官方监听器。
+ * 对齐 IT之家等荣耀合作应用的接入方式：
+ *   - 尽早注册、进程内常驻单个监听实例（官方 FAQ 建议同一进程只注册一个监听）；
+ *   - 不一次性锁定支持状态，权限或系统握持服务延迟就绪时后续重试；
+ *   - 冷启动先恢复上一次握姿作为兜底，收到系统回调后立即校正，避免首屏不跟手。
  */
 object GripStateHolder {
     const val GRIP_UNKNOWN = 0
     const val GRIP_LEFT = 1
     const val GRIP_RIGHT = 2
+
+    private const val PREFS_NAME = "smart_grip_state"
+    private const val KEY_LAST_STATE = "last_state"
+
+    /** 最近一次查询到的支持状态，取值同 SmartGripEventManager 的 SMART_GRIP_* 常量，-1 为未查询。 */
+    @Volatile
+    var supportState: Int = -1
+        private set
 
     @Volatile
     var currentState: Int = GRIP_UNKNOWN
@@ -30,59 +36,67 @@ object GripStateHolder {
     private val observers = LinkedHashSet<(Int) -> Unit>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var smartGripListener: com.hihonor.smartgripkit.SmartGripEventListener? = null
-    private var initialized = false
-    private var supported = false
+    private var registered = false
+    private var restored = false
 
-    /** 进程内首次调用（MainActivity.onCreate）：查询设备支持状态并构建官方监听器。不在此注册。 */
-    fun firstInit(context: Context) {
-        if (initialized) return
-        initialized = true
+    /**
+     * 尽早调用（MainActivity.onCreate）并按需在 onResume / 延迟重试中调用。
+     * 每次重新查询支持状态，支持时确保监听器已注册；权限被打开或系统服务就绪后自动生效。
+     */
+    fun register(context: Context) {
         val app = context.applicationContext
+        if (!restored) {
+            restored = true
+            val saved = try {
+                app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .getInt(KEY_LAST_STATE, GRIP_UNKNOWN)
+            } catch (t: Throwable) {
+                GRIP_UNKNOWN
+            }
+            if (saved == GRIP_LEFT || saved == GRIP_RIGHT) {
+                currentState = saved
+                Log.i(TAG, "restored last grip state=$saved")
+            }
+        }
         val support = try {
             SmartGripEventManager.getSmartGripSupportState(app)
         } catch (t: Throwable) {
             Log.i(TAG, "SmartGrip unavailable: ${t.javaClass.simpleName}")
             return
         }
+        supportState = support
         if (support != SmartGripEventManager.SMART_GRIP_SUPPORT) {
-            Log.i(TAG, "SmartGrip off, supportState=$support")
+            Log.i(TAG, "SmartGrip not ready: ${supportName(support)}")
+            unregister(app)
             return
         }
-        supported = true
-        smartGripListener = object : com.hihonor.smartgripkit.SmartGripEventListener() {
-            override fun onSmartGripEventChanged(state: Int) {
-                val mapped = when (state) {
-                    SmartGripEventManager.GRIP_STATE_LEFT_HAND -> GRIP_LEFT
-                    SmartGripEventManager.GRIP_STATE_RIGHT_HAND -> GRIP_RIGHT
-                    else -> GRIP_UNKNOWN
+        if (smartGripListener == null) {
+            smartGripListener = object : com.hihonor.smartgripkit.SmartGripEventListener() {
+                override fun onSmartGripEventChanged(state: Int) {
+                    val mapped = when (state) {
+                        SmartGripEventManager.GRIP_STATE_LEFT_HAND -> GRIP_LEFT
+                        SmartGripEventManager.GRIP_STATE_RIGHT_HAND -> GRIP_RIGHT
+                        else -> GRIP_UNKNOWN
+                    }
+                    setState(mapped, app)
+                    Log.i(TAG, "smartgrip state=$mapped (raw=$state)")
                 }
-                setState(mapped)
-                Log.i(TAG, "smartgrip state=$mapped")
             }
         }
-        Log.i(TAG, "SmartGrip supported, listener built")
-    }
-
-    /**
-     * 跟随 Activity 生命周期（onResume 调）：重新注册官方监听器。
-     * 官方建议的注册时机——每次重新注册系统可能补推一次当前握持状态，解决首开/切回前台不跟手。
-     */
-    fun register(context: Context) {
-        if (!supported) return
+        if (registered) return
         val ok = try {
-            SmartGripEventManager.registerSmartGripMotionListener(
-                context.applicationContext, smartGripListener
-            )
+            SmartGripEventManager.registerSmartGripMotionListener(app, smartGripListener)
         } catch (t: Throwable) {
             Log.e(TAG, "registerSmartGripMotionListener failed", t)
             false
         }
+        registered = ok
         Log.i(TAG, "SmartGrip registered=$ok")
     }
 
-    /** 跟随 Activity 生命周期（onPause 调）：解注册官方监听器。 */
+    /** 支持状态不可用时解注册官方监听器；权限恢复后由 register 重新建立。 */
     fun unregister(context: Context) {
-        if (!supported) return
+        if (!registered) return
         try {
             SmartGripEventManager.unregisterSmartGripMotionListener(
                 context.applicationContext, smartGripListener
@@ -90,11 +104,18 @@ object GripStateHolder {
         } catch (t: Throwable) {
             Log.e(TAG, "unregisterSmartGripMotionListener failed", t)
         }
+        registered = false
     }
 
-    private fun setState(state: Int) {
+    private fun setState(state: Int, context: Context) {
         if (state == currentState) return
         currentState = state
+        try {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                .putInt(KEY_LAST_STATE, state).apply()
+        } catch (t: Throwable) {
+            Log.w(TAG, "save grip state failed: ${t.javaClass.simpleName}")
+        }
         mainHandler.post { observers.forEach { it(state) } }
     }
 
@@ -105,6 +126,15 @@ object GripStateHolder {
 
     fun removeObserver(observer: (Int) -> Unit) {
         observers.remove(observer)
+    }
+
+    private fun supportName(state: Int): String = when (state) {
+        SmartGripEventManager.SMART_GRIP_SUPPORT -> "SUPPORT"
+        SmartGripEventManager.SMART_GRIP_NOT_SUPPORT -> "NOT_SUPPORT"
+        SmartGripEventManager.SMART_GRIP_SETTING_OFF -> "SETTING_OFF"
+        SmartGripEventManager.SMART_GRIP_NO_PERMISSION -> "NO_PERMISSION(设备动作与方向权限禁止)"
+        SmartGripEventManager.SMART_GRIP_REGISTER_FAILED_OTHER -> "REGISTER_FAILED_OTHER"
+        else -> "UNKNOWN($state)"
     }
 
     private const val TAG = "GripStateHolder"

@@ -373,9 +373,9 @@ open class MainActivity : AppCompatActivity() {
         val iconDone = Process.getStartUptimeMillis() + SPLASH_ICON_MILLIS
         installSplashScreen().setKeepOnScreenCondition { SystemClock.uptimeMillis() < iconDone }
         super.onCreate(savedInstanceState)
-        // 荣耀 AI 随心握：查询设备支持状态并构建官方监听器（仅一次），注册观察者桥接给 Compose
-        GripStateHolder.firstInit(this)
+        // 荣耀 AI 随心握：尽早注册观察者并立即尝试官方监听，避免首开漏掉系统补推的当前握姿
         GripStateHolder.addObserver(gripObserver)
+        GripStateHolder.register(this)
         // Formatting that reads the default locale, such as counts, follows the app's language,
         // which before Android 13 only reaches the activity's configuration
         resources.configuration.locales[0]?.let { Locale.setDefault(it) }
@@ -488,16 +488,25 @@ open class MainActivity : AppCompatActivity() {
         if (hasFocus && !alone) ClipBoardLinkDetector.check(this, lifecycleScope)
     }
 
-    // 荣耀 AI 随心握：跟随生命周期注册/解注册官方监听器
-    // （onResume 注册可补推当前握持状态，解决首开/切回前台不跟手）
+    // 荣耀 AI 随心握：进程内常驻单个官方监听实例（官方 FAQ 建议），不随 onPause 解注册。
+    // 每次 onResume 重查支持状态并按需注册；再分几次延迟重试，覆盖权限或服务延迟就绪，
+    // 尤其是「设备动作与方向」被设为「应用启动前 6 秒禁止」的情况。
     override fun onResume() {
         super.onResume()
         GripStateHolder.register(this)
+        listOf(1000L, 3000L, 6500L).forEach { delay ->
+            handler.postDelayed({
+                if (!isFinishing && !isDestroyed &&
+                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                ) {
+                    GripStateHolder.register(this)
+                }
+            }, delay)
+        }
     }
 
     override fun onPause() {
         super.onPause()
-        GripStateHolder.unregister(this)
     }
 
     override fun onDestroy() {
