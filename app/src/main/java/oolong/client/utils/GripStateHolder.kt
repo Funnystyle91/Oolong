@@ -11,10 +11,12 @@ import com.hihonor.smartgripkit.SmartGripEventManager
  *
  * 状态值：GRIP_UNKNOWN=0 / GRIP_LEFT=1 / GRIP_RIGHT=2，为唯一真源，Compose 侧只读取它贴底栏/侧栏。
  *
- * 严格对齐官方输入法（ImeService）的接入方式：
- *   - register   （MainActivity.onCreate）：查询支持状态，支持时构建并注册一个官方监听器；
- *   - unregister （MainActivity.onDestroy）：解注册该监听器。
- * 期间不随 onPause 解注册，不做延迟重试，也不持久化握姿。
+ * 严格遵循荣耀官方「握持检测能力」生命周期建议：
+ *   - firstInit  （Activity.onCreate）：仅查询设备支持状态并构建官方监听器，不注册。
+ *   - register   （Activity.onResume）：重新注册官方监听器。官方把注册时机放在 onResume，
+ *     意味着每次（重新）注册系统可能补推一次「当前握持状态」——这是首开/切回前台跟手的关键
+ *     （荣耀 SmartGrip 只在握持「变化」时回调，无查询当前状态接口，靠重注册补推）。
+ *   - unregister （Activity.onPause）：解注册官方监听器。
  */
 object GripStateHolder {
     const val GRIP_UNKNOWN = 0
@@ -28,22 +30,26 @@ object GripStateHolder {
     private val observers = LinkedHashSet<(Int) -> Unit>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var smartGripListener: com.hihonor.smartgripkit.SmartGripEventListener? = null
+    private var initialized = false
+    private var supported = false
 
-    /** 对齐官方 ImeService.onCreate：先查支持状态，支持时构建监听器并注册一次。 */
-    fun register(context: Context): Boolean {
-        if (smartGripListener != null) return true
+    /** 进程内首次调用（MainActivity.onCreate）：查询设备支持状态并构建官方监听器。不在此注册。 */
+    fun firstInit(context: Context) {
+        if (initialized) return
+        initialized = true
         val app = context.applicationContext
         val support = try {
             SmartGripEventManager.getSmartGripSupportState(app)
         } catch (t: Throwable) {
             Log.i(TAG, "SmartGrip unavailable: ${t.javaClass.simpleName}")
-            return false
+            return
         }
         if (support != SmartGripEventManager.SMART_GRIP_SUPPORT) {
             Log.i(TAG, "SmartGrip off, supportState=$support")
-            return false
+            return
         }
-        val listener = object : com.hihonor.smartgripkit.SmartGripEventListener() {
+        supported = true
+        smartGripListener = object : com.hihonor.smartgripkit.SmartGripEventListener() {
             override fun onSmartGripEventChanged(state: Int) {
                 val mapped = when (state) {
                     SmartGripEventManager.GRIP_STATE_LEFT_HAND -> GRIP_LEFT
@@ -54,24 +60,32 @@ object GripStateHolder {
                 Log.i(TAG, "smartgrip state=$mapped")
             }
         }
+        Log.i(TAG, "SmartGrip supported, listener built")
+    }
+
+    /**
+     * 跟随 Activity 生命周期（onResume 调）：重新注册官方监听器。
+     * 官方建议的注册时机——每次重新注册系统可能补推一次当前握持状态，解决首开/切回前台不跟手。
+     */
+    fun register(context: Context) {
+        if (!supported) return
         val ok = try {
-            SmartGripEventManager.registerSmartGripMotionListener(app, listener)
+            SmartGripEventManager.registerSmartGripMotionListener(
+                context.applicationContext, smartGripListener
+            )
         } catch (t: Throwable) {
             Log.e(TAG, "registerSmartGripMotionListener failed", t)
             false
         }
-        if (ok) smartGripListener = listener
         Log.i(TAG, "SmartGrip registered=$ok")
-        return ok
     }
 
-    /** 对齐官方 ImeService.onDestroy：解注册官方监听器。 */
+    /** 跟随 Activity 生命周期（onPause 调）：解注册官方监听器。 */
     fun unregister(context: Context) {
-        val listener = smartGripListener ?: return
-        smartGripListener = null
+        if (!supported) return
         try {
             SmartGripEventManager.unregisterSmartGripMotionListener(
-                context.applicationContext, listener
+                context.applicationContext, smartGripListener
             )
         } catch (t: Throwable) {
             Log.e(TAG, "unregisterSmartGripMotionListener failed", t)
